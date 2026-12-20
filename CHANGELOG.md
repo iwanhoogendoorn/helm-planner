@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.67.0 — 2026-12-20
+
+- **Subtasks on the calendar.** Every block shows how many of its subtasks are
+  done ("1/3"). A block with the height, and a task on the all-day row, lists
+  its subtasks underneath, each with its own check: one click finishes that
+  subtask, a click on its text opens it. The month view shows the count. A
+  task planned onto a day from a project shows that task's subtasks.
+
 ## 1.66.0 — 2026-12-20
 
 - **Add subtasks, many at once.** "Add subtask…" now keeps its window open:
