@@ -27,11 +27,12 @@ import { dragKeys, selection, setDragKeys } from '../selection';
 import { paintEvent } from '../eventColors';
 import { openTaskEditor } from '../modals/taskEditor';
 import { renderTimeGrid } from '../calendarGrid';
+import { backlogPanel, filterButton, passes, type CalendarFilter } from '../calendarExtras';
 import { comicBadge, comicsButton, hasComic } from '../dayPictures';
 
 export type CalendarScope = 'day' | '3days' | 'week' | 'workweek' | 'month' | 'quarter' | 'year';
 export type CalendarView = 'list' | 'calendar';
-export interface CalendarState { scope: CalendarScope; anchor: IsoDate; collapsed: Map<string, boolean>; view?: CalendarView }
+export interface CalendarState { scope: CalendarScope; anchor: IsoDate; collapsed: Map<string, boolean>; view?: CalendarView; backlog?: boolean; backlogQuery?: string; filter?: CalendarFilter }
 
 const SCOPES: { id: CalendarScope; label: string }[] = [
   { id: 'day', label: '1 day' }, { id: '3days', label: '3 days' }, { id: 'week', label: 'Week' }, { id: 'workweek', label: 'Workweek' },
@@ -67,6 +68,8 @@ export function renderCalendar(ctx: UiContext, root: HTMLElement, state: Calenda
     griddable ? h('span', { cls: 'helm-segmented helm-cal-views' }, ...([['list', 'List', 'list'], ['calendar', 'Calendar', 'calendar-days']] as const).map(([id, label, ic]) =>
       h('button', { cls: ['helm-seg', view === id && 'is-active'], title: `${label} view`, onClick: () => { state.view = id; ctx.refresh(); } }, icon(ic), h('span', { text: label })))) : null,
     h('span', { cls: 'helm-spacer' }),
+    filterButton(ctx, state.filter, (f) => { state.filter = f; ctx.refresh(); }),
+    view === 'calendar' ? h('button', { cls: ['helm-btn', 'helm-cal-backlog-toggle', state.backlog && 'is-active'], title: 'Unplanned work to drag onto the calendar', onClick: () => { state.backlog = !state.backlog; ctx.refresh(); } }, icon('inbox'), h('span', { text: 'Unplanned' })) : null,
     // The list views carry their own button in the day or week header; the grid has no header of its own.
     view === 'calendar' && state.scope === 'day'
       ? button('Fit the day', { icon: 'sparkles', title: 'Size the day’s work, split it into stretches with breaks, and propose times', onClick: () => openPlanDayAi(ctx, state.anchor) })
@@ -152,7 +155,10 @@ function renderMonth(ctx: UiContext, root: HTMLElement, period: Period, days: Ma
       ));
       onDayContext(cell, ctx, b.date);
       const items = h('div', { cls: 'helm-month-items' });
-      for (const t of b.open.slice(0, 3)) {
+      const open = b.open.filter((t) => passes(state.filter, t));
+      const feed = ctx.external?.tasksBetween(b.date, b.date) ?? [];
+      for (const t of feed.slice(0, 2)) { const line = items.appendChild(h('div', { cls: 'helm-month-item is-feed has-color', title: `${t.text} · ${t.external?.feed}` }, t.time ? h('span', { cls: 'helm-time', text: t.time.start }) : null, h('span', { text: t.text }))); if (t.external?.color) line.style.setProperty('--ev-color', t.external.color); }
+      for (const t of open.slice(0, 3)) {
         // Each line is a task you can pick up and drop on another day, like a block on the time grid.
         const item = h('div', { cls: ['helm-month-item', t.projectTitle && 'is-project'], attr: { draggable: 'true' }, title: `${t.text}${t.projectTitle ? ` · ${t.projectTitle}` : ''}` }, t.time ? h('span', { cls: 'helm-time', text: t.time.start }) : null, richText(t.text));
         item.addEventListener('dragstart', (ev) => { ev.stopPropagation(); setDragKeys(ev, t.key); item.classList.add('is-dragging'); });
@@ -162,7 +168,7 @@ function renderMonth(ctx: UiContext, root: HTMLElement, period: Period, days: Ma
         paintEvent(ctx, item, t);
         items.appendChild(item);
       }
-      if (b.open.length > 3) items.appendChild(h('div', { cls: 'helm-hint', text: `+${b.open.length - 3} more` }));
+      if (open.length > 3) items.appendChild(h('div', { cls: 'helm-hint', text: `+${open.length - 3} more` }));
       cell.appendChild(items);
       dropZone(ctx, cell, b.date);
       row.appendChild(cell);
@@ -323,5 +329,12 @@ function renderCalendarView(ctx: UiContext, root: HTMLElement, state: CalendarSt
     button('New task', { icon: 'plus', onClick: () => openCapture(ctx, { date: firstUsefulDay(period, today) }) }),
   ));
 
-  renderTimeGrid(ctx, root, span, days, settings);
+  const keep = (t: Task): boolean => passes(state.filter, t);
+  const feeds = ctx.external?.tasksBetween(span[0]!, span[span.length - 1]!) ?? [];
+  if (!state.backlog) { renderTimeGrid(ctx, root, span, days, settings, { feeds, keep }); return; }
+  // The grid and, beside it, the work that has no day yet — drag one onto the other.
+  const wrap = root.appendChild(h('div', { cls: 'helm-cal-with-backlog' }));
+  const main = wrap.appendChild(h('div', { cls: 'helm-cal-main' }));
+  renderTimeGrid(ctx, main, span, days, settings, { feeds, keep });
+  wrap.appendChild(backlogPanel(ctx, state, keep));
 }

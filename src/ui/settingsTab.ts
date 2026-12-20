@@ -35,6 +35,9 @@ export interface SettingsHost extends Plugin {
   today(): string;
   /** A project's title, for the calendar colour list. */
   projectTitle?(id: string): string | undefined;
+  /** Calendar feeds: how each one fared, and fetch them all again. */
+  feedStatus?(id: string): { events: number; fetchedAt?: number; error?: string };
+  refreshFeeds?(): Promise<void>;
   apiStatus(): { running: boolean; port?: number; host?: string; urls: string[]; error?: string; mobile?: boolean };
   apiUrlsFor(bind: HelmSettings['apiBind'], port: number): string[];
   restartApi(): Promise<void>;
@@ -479,11 +482,55 @@ export class HelmSettingTab extends PluginSettingTab {
     this.dropdown(open.content, 'defaultTab', 'Tab to open on', '', { today: 'Today', week: 'Calendar', projects: 'Projects', habits: 'Habits', inbox: 'Inbox', review: 'Review', horizons: 'Horizons', dashboard: 'Dashboard' });
     this.toggle(open.content, 'openOnStartup', 'Open Helm on startup', 'Opens the Helm view when the vault loads.');
 
+    this.renderCalendarGrid(body);
     this.renderCalendarColors(body);
+    this.renderCalendarFeeds(body);
 
     const dev = this.group(body, { icon: 'bug', title: 'Developer', subtitle: 'Only useful when testing Helm itself.', chip: s.developerActions ? { text: 'on', tone: 'warn' } : { text: 'off', tone: 'pending' } });
     this.toggle(dev.content, 'developerActions', 'Developer actions', 'Adds the “Run self-test” command, which writes a report note into the vault.').settingEl.addClass('helm-setting-dev');
     if (s.developerActions) new Setting(dev.content).setName('Self-test').setDesc('Runs Helm’s checks against this vault and writes “Helm Self-Test Report.md”.').addButton((b) => b.setButtonText('Run self-test').onClick(() => { (this.app as unknown as { commands?: { executeCommandById?: (id: string) => void } }).commands?.executeCommandById?.('helm-planner:self-test'); }));
+  }
+
+  /** The time grid: slot length, shading, and what the status bar and reminders say. */
+  private renderCalendarGrid(body: HTMLElement): void {
+    const s = this.host.settings;
+    const g = this.group(body, { icon: 'calendar-clock', title: 'Calendar', subtitle: 'The time grid, the status bar and reminders.' });
+    const set = async (patch: Partial<HelmSettings>): Promise<void> => { Object.assign(this.host.settings, patch); await this.save(); };
+    new Setting(g.content).setName('Slot length').setDesc('What a drag on the grid snaps to, and the faint lines between the hours.')
+      .addDropdown((d) => d.addOptions({ '15': '15 minutes', '30': '30 minutes', '60': '1 hour' }).setValue(String(s.calendarSlotMinutes)).onChange((v) => void set({ calendarSlotMinutes: Number(v) as 15 | 30 | 60 })));
+    new Setting(g.content).setName('Shade the hours outside the working day').setDesc('Before “Day starts” and after “Day ends” (Planning), a shade darker.')
+      .addToggle((t) => t.setValue(s.calendarShadeOffHours).onChange((v) => void set({ calendarShadeOffHours: v })));
+    new Setting(g.content).setName('What is on now, in the status bar').setDesc('“Now: Standup · 12 min left” or “Next: Lunch at 12:30”. Click it to open today on the calendar. Desktop only.')
+      .addToggle((t) => t.setValue(s.statusBarNow).onChange((v) => void set({ statusBarNow: v })));
+    new Setting(g.content).setName('Remind me before a timed task').setDesc('A notice in Obsidian before a task or a calendar-feed event with a time starts, while Obsidian is open.')
+      .addDropdown((d) => d.addOptions({ '0': 'Off', '5': '5 minutes before', '10': '10 minutes before', '15': '15 minutes before', '30': '30 minutes before' }).setValue(String(s.reminderMinutes)).onChange((v) => void set({ reminderMinutes: Number(v) })));
+  }
+
+  /** Calendar feeds (.ics): read-only on the grid, in their own colour. */
+  private renderCalendarFeeds(body: HTMLElement): void {
+    const feeds = (): HelmSettings['calendarFeeds'] => this.host.settings.calendarFeeds;
+    const g = this.group(body, { icon: 'calendar-range', title: 'Calendar feeds', subtitle: 'Show a Google, Outlook or iCloud calendar on the grid, read-only. Paste its secret iCal / .ics address.', chip: feeds().length ? { text: `${feeds().filter((f) => f.enabled).length} on`, tone: 'ok' } : { text: 'none', tone: 'pending' } });
+    const write = async (next: HelmSettings['calendarFeeds'], refetch = false): Promise<void> => { this.host.settings.calendarFeeds = next; await this.save(); if (refetch) await this.host.refreshFeeds?.(); this.renderBody(); };
+    for (const f of feeds()) {
+      const st = this.host.feedStatus?.(f.id);
+      const desc = !f.enabled ? 'Off' : st?.error ? `Could not read it: ${st.error}` : st?.fetchedAt ? `${st.events} events · read ${new Date(st.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Not read yet';
+      const row = new Setting(g.content).setName(f.name).setDesc(desc)
+        .addColorPicker((p) => p.setValue(f.color).onChange((c) => void write(feeds().map((x) => (x.id === f.id ? { ...x, color: c } : x)))))
+        .addToggle((t) => t.setValue(f.enabled).onChange((v) => void write(feeds().map((x) => (x.id === f.id ? { ...x, enabled: v } : x)), v)))
+        .addExtraButton((b) => b.setIcon('trash').setTooltip('Remove this feed').onClick(() => void write(feeds().filter((x) => x.id !== f.id))));
+      if (st?.error) row.descEl.addClass('mod-warning');
+    }
+    let name = '';
+    let url = '';
+    new Setting(g.content).setName('Add a feed').setDesc('Google: calendar settings → “Secret address in iCal format”. Outlook: Settings → Shared calendars → Publish → ICS. Kept in Helm’s settings on this vault.')
+      .addText((t) => t.setPlaceholder('Name').onChange((v) => { name = v; }))
+      .addText((t) => { t.setPlaceholder('https://… .ics').onChange((v) => { url = v; }); t.inputEl.addClass('helm-feed-url'); })
+      .addButton((b) => b.setButtonText('Add').onClick(() => {
+        if (!/^(https?|webcal):\/\//i.test(url.trim())) { new Notice('Helm: that is not a web address (https:// or webcal://).'); return; }
+        const id = `feed-${Date.now().toString(36)}`;
+        void write([...feeds(), { id, name: name.trim() || 'Calendar', url: url.trim(), color: CALENDAR_SWATCHES[(feeds().length + 5) % CALENDAR_SWATCHES.length]!, enabled: true }], true);
+      }));
+    if (feeds().length) new Setting(g.content).setName('Read them again now').addButton((b) => b.setButtonText('Refresh').onClick(() => void this.host.refreshFeeds?.().then(() => this.renderBody())));
   }
 
   /** Calendar colours: tinted or solid, a colour per #tag, a colour per project (set from a task's menu). */

@@ -22,8 +22,14 @@ import { dragKeys, selection, setDragKeys } from './selection';
 import { onDayContext } from './dayMenu';
 import { comicBadge } from './dayPictures';
 import { paintEvent } from './eventColors';
+import { Modal } from 'obsidian';
+import { button } from './dom';
+import { formatRecurrence } from '../core/recurrence';
+import { humanDate } from '../core/dates';
 
 const PX_PER_HOUR = 56;
+/** What a drag snaps to, in minutes — the calendar's slot setting (15, 30 or 60). */
+let slotStep = 15;
 
 /** Where each grid was last scrolled to, so a re-render does not yank you back to the working hours. */
 const gridScroll = new Map<string, number>();
@@ -34,11 +40,10 @@ let grabOffset = 0;
 let grabLength = 0;
 
 /** Everything that belongs on a day's grid: what is planned for it, plus what was finished on it. */
-function tasksOn(bucket: DayBucket | undefined): Task[] {
-  if (!bucket) return [];
+function tasksOn(bucket: DayBucket | undefined, extra: Task[] = [], keep: (t: Task) => boolean = () => true): Task[] {
   const seen = new Set<string>();
   const out: Task[] = [];
-  for (const t of [...bucket.open, ...bucket.done]) {
+  for (const t of [...(bucket ? [...bucket.open, ...bucket.done].filter(keep) : []), ...extra]) {
     if (seen.has(t.key) || plainLabel(t.text).trim() === '') continue;   // an empty line is not an event
     seen.add(t.key);
     out.push(t);
@@ -57,7 +62,25 @@ function dropOnDay(ctx: UiContext, el: HTMLElement, date: IsoDate, timeAt?: (ev:
     const keys = dragKeys(ev);
     if (keys.length === 0) return;
     const at = timeAt?.(ev);
-    void ctx.run('Move', async () => {
+    void (async () => {
+    // One turn of a repeating task, dropped somewhere new: ask whether the series moves with it.
+    const one = keys.length === 1 ? ctx.index.task(keys[0]!) : undefined;
+    const length = one?.time?.end ? toMinutes(one.time.end) - toMinutes(one.time.start) : one?.effortMinutes;
+    const moved = one && ((one.scheduled ?? one.noteDate) !== date || (at ?? undefined) !== one.time?.start);
+    if (one && moved && isRepeatingTurn(one)) {
+      const choice = await askSeries(ctx, one, date, at);
+      if (!choice) return;
+      if (choice === 'series') {
+        await ctx.run('Move series', async () => {
+          const time = at ? { start: at, ...(length ? { end: toHhmm(toMinutes(at) + length) } : {}) } : undefined;
+          const after = await ctx.mutations.moveSeries(one.key, date, time);
+          if (after?.recurrence) ctx.notify(`Moved the series: ${formatRecurrence(after.recurrence)}${after.time ? ` at ${after.time.start}` : ''}, from ${humanDate(date, ctx.today())}.`);
+        });
+        selection.clear();
+        return;
+      }
+    }
+    await ctx.run('Move', async () => {
       for (const key of keys) {
         const t = ctx.index.task(key);
         if (!t) continue;
@@ -73,6 +96,36 @@ function dropOnDay(ctx: UiContext, el: HTMLElement, date: IsoDate, timeAt?: (ev:
       }
       selection.clear();
     });
+    })();
+  });
+}
+
+/** An open turn of a task that repeats on a calendar (not "when done"): moving it is a question. */
+export function isRepeatingTurn(t: Task): boolean {
+  return !!t.recurrence?.parsed && !t.recurrence.whenDone && isOpen(t);
+}
+
+/** "Only this one, or the whole series?" — answered with a button, or undefined when cancelled. */
+function askSeries(ctx: UiContext, t: Task, date: IsoDate, at: string | undefined): Promise<'one' | 'series' | undefined> {
+  return new Promise((resolve) => {
+    const m = new Modal(ctx.app);
+    let answer: 'one' | 'series' | undefined;
+    const done = (a: 'one' | 'series' | undefined): void => { answer = a; m.close(); };
+    m.titleEl.setText(`Move “${plainLabel(t.text)}”`);
+    m.contentEl.addClass('helm-modal', 'helm-confirm-modal');
+    m.contentEl.append(
+      h('p', { cls: 'helm-confirm-text', text: `It repeats ${formatRecurrence(t.recurrence!)}. Move it to ${humanDate(date, ctx.today())}${at ? ` at ${at}` : ''} —` }),
+      h('div', { cls: 'helm-modal-buttons' },
+        button('Cancel', { onClick: () => done(undefined) }),
+        h('span', { cls: 'helm-spacer' }),
+        button('The whole series', { icon: 'repeat-2', onClick: () => done('series') }),
+        button('Only this one', { primary: true, onClick: () => done('one') }),
+      ),
+    );
+    const orig = m.onClose.bind(m);
+    m.onClose = () => { orig(); resolve(answer); };
+    m.open();
+    ctx.trackModal(m);
   });
 }
 
@@ -88,7 +141,14 @@ const ctxChip = (c: { icon: string; text: string; kind: string; title: string })
   h('span', { cls: ['helm-cal-ctx', `is-${c.kind}`], title: c.title }, icon(c.icon), h('span', { cls: 'helm-cal-ctx-text', text: c.text }));
 
 function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HTMLElement {
+  if (t.external) return feedBox(ctx, t, opts);
   const context = contextOf(ctx, t);
+  // Done in one click, right on the grid — the box itself still opens the task.
+  const check = h('button', {
+    cls: ['helm-cal-check', !isOpen(t) && 'is-done'],
+    attr: { 'aria-label': isOpen(t) ? 'Mark done' : 'Open again', title: isOpen(t) ? 'Mark done' : 'Open again', draggable: 'false' },
+    onClick: (ev) => { ev.stopPropagation(); void ctx.run(isOpen(t) ? 'Done' : 'Reopen', () => ctx.mutations.setStatus(t.key, isOpen(t) ? 'done' : 'todo')); },
+  }, !isOpen(t) ? icon('check') : null);
   const box = h('div', {
     cls: ['helm-cal-event', `tone-${toneOf(t)}`, !isOpen(t) && 'is-done', selection.has(t.key) && 'is-selected', opts.compact && 'is-compact'],
     attr: { draggable: 'true', 'data-key': t.key },
@@ -96,6 +156,7 @@ function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HT
     onClick: (ev) => { ev.stopPropagation(); openTaskEditor(ctx, t); },
     onContextMenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); taskMenu(ctx, t, ev); },
   },
+    check,
     t.time ? h('span', { cls: 'helm-cal-event-time', text: t.time.start }) : null,
     // A block on the time grid carries the signal beside its time — a short slot clips anything below
     // the title — and names each one underneath when it has the height. A one-line block (the all-day
@@ -106,6 +167,7 @@ function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HT
     !opts.compact && context.length ? h('div', { cls: 'helm-cal-event-context' }, ...context.map(ctxChip)) : null,
   );
   paintEvent(ctx, box, t);
+  hoverPreview(ctx, box, t.path, t.line);
   box.addEventListener('dragstart', (ev) => {
     ev.stopPropagation();
     setDragKeys(ev, t.key);
@@ -118,6 +180,54 @@ function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HT
   return box;
 }
 
+/** Ctrl/Cmd-hover shows the note the task lives in, scrolled to its line — Obsidian's own page preview. */
+export function hoverPreview(ctx: UiContext, el: HTMLElement, path: string, line?: number): void {
+  if (!path) return;
+  el.addEventListener('mouseover', (ev) => {
+    ctx.app.workspace?.trigger?.('hover-link', { event: ev, source: 'helm-planner', hoverParent: el, targetEl: el, linktext: path, sourcePath: path, ...(line !== undefined && line >= 0 ? { state: { scroll: line } } : {}) });
+  });
+}
+
+/** An event from a calendar feed: read-only, in its feed's colour; a click says what it is and offers to make a task of it. */
+function feedBox(ctx: UiContext, t: Task, opts: { compact?: boolean }): HTMLElement {
+  const x = t.external!;
+  const when = t.time ? `${t.time.start}–${t.time.end ?? ''}` : 'all day';
+  const box = h('div', {
+    cls: ['helm-cal-event', 'is-feed', 'has-color', opts.compact && 'is-compact'],
+    attr: { 'data-key': t.key },
+    title: [`${t.text} · ${when}`, x.location ? `📍 ${x.location}` : '', `From ${x.feed} (read-only)`].filter(Boolean).join('\n'),
+    onClick: (ev) => { ev.stopPropagation(); openFeedEvent(ctx, t); },
+    onContextMenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); openFeedEvent(ctx, t); },
+  },
+    h('span', { cls: 'helm-cal-feed-icon' }, icon('calendar')),
+    t.time ? h('span', { cls: 'helm-cal-event-time', text: t.time.start }) : null,
+    h('span', { cls: 'helm-cal-event-title', text: t.text }),
+    !opts.compact && x.location ? h('div', { cls: 'helm-cal-event-context', text: x.location }) : null,
+  );
+  if (x.color) box.style.setProperty('--ev-color', x.color);
+  return box;
+}
+
+function openFeedEvent(ctx: UiContext, t: Task): void {
+  const x = t.external!;
+  const m = new Modal(ctx.app);
+  m.titleEl.setText(t.text);
+  m.contentEl.addClass('helm-modal', 'helm-confirm-modal');
+  const date = t.noteDate!;
+  m.contentEl.append(
+    h('p', { cls: 'helm-confirm-text', text: `${humanDate(date, ctx.today(), { year: true })}${t.time ? `, ${t.time.start}–${t.time.end}` : ', all day'}` }),
+    ...(x.location ? [h('p', { cls: 'helm-confirm-text', text: `📍 ${x.location}` })] : []),
+    h('p', { cls: 'helm-hint', text: `From the calendar “${x.feed}”. Helm shows it, it does not change it.` }),
+    h('div', { cls: 'helm-modal-buttons' },
+      h('span', { cls: 'helm-spacer' }),
+      button('Close', { onClick: () => m.close() }),
+      button('Make a task of it', { icon: 'plus', primary: true, onClick: () => { m.close(); openCapture(ctx, { date, text: t.text, ...(t.time ? { time: { start: t.time.start, ...(t.time.end ? { end: t.time.end } : {}) } } : {}) }); } }),
+    ),
+  );
+  m.open();
+  ctx.trackModal(m);
+}
+
 /**
  * The bottom edge of a box is a handle: pull it down or up to change when the block ends, snapped to the
  * quarter hour and never shorter than one. The start stays where it is; the end time is written on the
@@ -126,7 +236,7 @@ function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HT
 function resizeHandle(ctx: UiContext, box: HTMLElement, col: HTMLElement, t: Task, start: number, from: number, to: number): void {
   const handle = box.appendChild(h('div', { cls: 'helm-cal-resize', title: 'Drag to change when it ends', attr: { 'aria-label': 'Change the end time' } }));
   let end: number | undefined;
-  const endAt = (clientY: number): number => Math.max(start + 15, snapToSlot(clientY - col.getBoundingClientRect().top, from, to, { pxPerHour: PX_PER_HOUR, step: 15, length: 0 }));
+  const endAt = (clientY: number): number => Math.max(start + slotStep, snapToSlot(clientY - col.getBoundingClientRect().top, from, to, { pxPerHour: PX_PER_HOUR, step: slotStep, length: 0 }));
   const paint = (m: number): void => {
     box.style.height = `${Math.max(18, ((m - start) / 60) * PX_PER_HOUR - 2)}px`;
     box.dataset.resizeLabel = `${toHhmm(start)}–${toHhmm(m)}`;
@@ -167,7 +277,7 @@ function pickRange(ctx: UiContext, col: HTMLElement, date: IsoDate, from: number
   let band: HTMLElement | undefined;
   let anchorMin: number | undefined;
 
-  const minutesAt = (clientY: number): number => snapToSlot(clientY - col.getBoundingClientRect().top, from, to, { pxPerHour: PX_PER_HOUR });
+  const minutesAt = (clientY: number): number => snapToSlot(clientY - col.getBoundingClientRect().top, from, to, { pxPerHour: PX_PER_HOUR, step: slotStep });
   const draw = (a: number, b: number): void => {
     const top = ((Math.min(a, b) - from) / 60) * PX_PER_HOUR;
     const height = (Math.abs(b - a) / 60) * PX_PER_HOUR;
@@ -210,9 +320,11 @@ function pickRange(ctx: UiContext, col: HTMLElement, date: IsoDate, from: number
 }
 
 /** A day, three days, a week: hours down the side, days across the top, boxes where the time is. */
-export function renderTimeGrid(ctx: UiContext, root: HTMLElement, dates: IsoDate[], buckets: Map<IsoDate, DayBucket>, settings: HelmSettings): void {
+export function renderTimeGrid(ctx: UiContext, root: HTMLElement, dates: IsoDate[], buckets: Map<IsoDate, DayBucket>, settings: HelmSettings, opts: { feeds?: Task[]; keep?: (t: Task) => boolean } = {}): void {
   const today = ctx.today();
-  const layouts: DayLayout[] = dates.map((d) => layOutDay(d, tasksOn(buckets.get(d)), settings));
+  slotStep = settings.calendarSlotMinutes || 15;
+  const feedsOn = (d: IsoDate): Task[] => (opts.feeds ?? []).filter((t) => t.noteDate === d);
+  const layouts: DayLayout[] = dates.map((d) => layOutDay(d, tasksOn(buckets.get(d), feedsOn(d), opts.keep), settings));
   // The grid is the whole day — nothing is out of reach at either end. It simply opens on the hours you
   // work, so a 23:30 line or a 05:00 flight is a scroll away rather than missing.
   const from = 0;
@@ -250,6 +362,13 @@ export function renderTimeGrid(ctx: UiContext, root: HTMLElement, dates: IsoDate
     }
     // Click an empty slot for a task at that time; drag across the grid to pick the hours yourself.
     pickRange(ctx, col, d, from, to, settings);
+    // The hours outside your working day, a shade darker, so the day you planned stands out.
+    if (settings.calendarShadeOffHours) {
+      const ws = toMinutes(settings.dayStarts || '08:00');
+      const we = toMinutes(settings.dayEnds || '22:00');
+      if (ws > from) col.appendChild(h('div', { cls: 'helm-cal-off', style: { top: '0px', height: `${((ws - from) / 60) * PX_PER_HOUR}px` } }));
+      if (we < to) col.appendChild(h('div', { cls: 'helm-cal-off', style: { top: `${((we - from) / 60) * PX_PER_HOUR}px`, height: `${((to - we) / 60) * PX_PER_HOUR}px` } }));
+    }
     for (const e of layout.timed) {
       const box = eventBox(ctx, e.task);
       box.classList.add('is-placed');
@@ -257,7 +376,7 @@ export function renderTimeGrid(ctx: UiContext, root: HTMLElement, dates: IsoDate
       box.style.height = `${Math.max(18, ((e.end - e.start) / 60) * PX_PER_HOUR - 2)}px`;
       box.style.left = `calc(${(e.column / e.columns) * 100}% + 2px)`;
       box.style.width = `calc(${(1 / e.columns) * 100}% - 4px)`;
-      if (isOpen(e.task) && e.task.time) resizeHandle(ctx, box, col, e.task, e.start, from, to);
+      if (isOpen(e.task) && e.task.time && !e.task.external) resizeHandle(ctx, box, col, e.task, e.start, from, to);
       col.appendChild(box);
     }
     if (isToday) {
@@ -270,7 +389,7 @@ export function renderTimeGrid(ctx: UiContext, root: HTMLElement, dates: IsoDate
       const rect = col.getBoundingClientRect();
       const y = ev.clientY - rect.top - grabOffset;                  // the top of the box, not the pointer
       if (!Number.isFinite(y) || rect.height === 0) return undefined;
-      return snapToSlot(y, from, to, { pxPerHour: PX_PER_HOUR, length: grabLength || undefined });
+      return snapToSlot(y, from, to, { pxPerHour: PX_PER_HOUR, step: slotStep, length: grabLength || undefined });
     };
     let landing: HTMLElement | undefined;
     col.addEventListener('dragover', (ev) => {
@@ -292,7 +411,7 @@ export function renderTimeGrid(ctx: UiContext, root: HTMLElement, dates: IsoDate
     body.appendChild(col);
   }
 
-  const grid = h('div', { cls: 'helm-cal-grid', attr: { 'data-days': String(dates.length) }, style: { '--cal-days': String(dates.length) } as never }, head, allDay, body);
+  const grid = h('div', { cls: 'helm-cal-grid', attr: { 'data-days': String(dates.length), 'data-slot': String(slotStep) }, style: { '--cal-days': String(dates.length) } as never }, head, allDay, body);
   root.appendChild(grid);
   // Open on the working hours — today a little before now, so what is next is on screen. Where you
   // scrolled to is remembered, so the grid does not jump back every time the index changes.

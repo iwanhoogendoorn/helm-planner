@@ -73,6 +73,8 @@ export type TaskOrigin = 'project' | 'daily' | 'daily-mirror' | 'inbox' | 'note'
 export interface Task extends TaskLine {
   /** Stable key: the `🆔` when present, else derived from path+line+text. */
   key: string;
+  /** Not a task at all: an event from a calendar feed, drawn on the grid read-only. Never in the index. */
+  external?: { feedId: string; feed: string; color?: string; location?: string };
   path: string;
   line: number; // 0-based
   depth: number;
@@ -394,10 +396,31 @@ export interface HelmSettings {
   developerActions: boolean;
   /** Colours on the calendar: per #tag and per project, tinted or solid. */
   calendarColors: CalendarColors;
+  /** The grid's snap and slot length, in minutes: 15, 30 or 60. */
+  calendarSlotMinutes: 15 | 30 | 60;
+  /** Shade the hours outside dayStarts–dayEnds on the time grid. */
+  calendarShadeOffHours: boolean;
+  /** Calendar feeds (.ics) shown read-only on the grid. */
+  calendarFeeds: CalendarFeed[];
+  /** Named filters for the calendar: only these projects and tags. */
+  calendarViews: CalendarSavedView[];
+  /** Show what is on now (or next) in Obsidian's status bar. */
+  statusBarNow: boolean;
+  /** Minutes before a timed task starts to remind you; 0 is off. */
+  reminderMinutes: number;
 }
+
+export interface CalendarFeed { id: string; name: string; url: string; color: string; enabled: boolean }
+export interface CalendarSavedView { name: string; projects: string[]; tags: string[] }
 
 export const DEFAULT_SETTINGS: HelmSettings = {
   calendarColors: { tags: {}, projects: {}, style: 'tinted' },
+  calendarSlotMinutes: 15,
+  calendarShadeOffHours: true,
+  calendarFeeds: [],
+  calendarViews: [],
+  statusBarNow: true,
+  reminderMinutes: 0,
   daybookHeading: 'Daybook',
   claudeCommand: 'claude',
   focusMaxMinutes: 50,

@@ -1,5 +1,5 @@
 /** Helm — plugin entry point. Wires the index, mutations and views to Obsidian. */
-import { MarkdownView, Notice, Platform, Plugin, TFile, type WorkspaceLeaf } from 'obsidian';
+import { MarkdownView, Notice, Platform, Plugin, TFile, requestUrl, type WorkspaceLeaf } from 'obsidian';
 import { openExportReport } from './ui/modals/exportReport';
 import { loadFolds } from './ui/fold';
 import { DEFAULT_SETTINGS, type HelmSettings, type IsoDate } from './core/types';
@@ -26,6 +26,9 @@ import type { PeriodKind } from './core/periods';
 import { PERIOD_LABELS } from './ui/settingsTab';
 import { newDrawing, targetForDate, targetForPeriod } from './ui/drawings';
 import { periodOf } from './core/periods';
+import { ExternalCalendars } from './data/external';
+import { blocksOf, dueReminders, nowLine } from './data/nowNext';
+import { tasksByDay } from './data/planner';
 
 export default class HelmPlugin extends Plugin {
   override settings: HelmSettings = { ...DEFAULT_SETTINGS };
@@ -72,6 +75,16 @@ export default class HelmPlugin extends Plugin {
       saveSettings: () => this.saveSettings(),
     });
     this.index.onChange(() => this.refreshViews());
+    // Calendar feeds: fetched through Obsidian (no CORS), kept in memory, drawn read-only on the grid.
+    this.external = new ExternalCalendars(() => this.settings.calendarFeeds, async (url) => (await requestUrl({ url, throw: true })).text, () => this.refreshViews());
+    this.registerInterval(window.setInterval(() => void this.external.refresh(), 15 * 60 * 1000));
+    // Ctrl/Cmd-hover on a block in the calendar previews its note, like any link in Obsidian.
+    this.registerHoverLinkSource('helm-planner', { display: 'Helm', defaultMod: true });
+    // What is on now, and reminders before a timed task starts.
+    this.statusEl = this.addStatusBarItem();
+    this.statusEl.addClass('helm-statusbar');
+    this.statusEl.addEventListener('click', () => void this.openView().then(() => this.activeView()?.navigate('week', { date: this.today(), scope: 'day' })));
+    this.registerInterval(window.setInterval(() => this.tick(), 30 * 1000));
 
     this.registerView(VIEW_TYPE, (leaf) => new HelmView(leaf, (view) => this.uiContext(view)));
     this.addRibbonIcon('compass', 'Open Helm', () => void this.openView());
@@ -91,6 +104,8 @@ export default class HelmPlugin extends Plugin {
       void this.index.rebuild().then(async () => {
         this.registerVaultEvents();
         this.reconcileSoon();
+        void this.external.refresh();
+        this.tick();
         if (this.settings.autoCreatePeriodicNotes) {
           try {
             const created = await this.mutations.ensureCurrentPeriodicNotes();
@@ -104,6 +119,35 @@ export default class HelmPlugin extends Plugin {
   }
 
   /* ── Local API ──────────────────────────────────────────────────────── */
+
+  external!: ExternalCalendars;
+  private statusEl?: HTMLElement;
+  private reminded = new Set<string>();
+
+  /** Every half minute: the status bar line, and any reminder that has come due. */
+  tick(): void {
+    try { this.tickNow(); } catch (err) { console.error('[helm] status bar / reminders', err); }
+  }
+
+  private tickNow(): void {
+    if (!this.index?.snapshot) return;
+    const today = this.today();
+    const own = tasksByDay(this.index.snapshot, today, today, this.settings).get(today);
+    const tasks = [...(own?.open ?? []), ...this.external.tasksBetween(today, today)];
+    const blocks = blocksOf(tasks, this.settings);
+    const now = this.uiContext().now();
+    if (this.statusEl) {
+      const line = this.settings.statusBarNow ? nowLine(blocks, now) : '';
+      this.statusEl.setText(line);
+      this.statusEl.style.display = line ? '' : 'none';
+      this.statusEl.title = line ? 'Helm — click to open today on the calendar' : '';
+    }
+    for (const b of dueReminders(blocks, now, this.settings.reminderMinutes, this.reminded)) {
+      this.reminded.add(`${b.task.key}@${b.start}`);
+      const mins = b.start - (Number(now.slice(0, 2)) * 60 + Number(now.slice(3, 5)));
+      new Notice(`⏰ ${b.task.time?.start} — ${plainLabel(b.task.text)}${mins > 0 ? ` (in ${mins} min)` : ' (now)'}${b.task.external ? ` · ${b.task.external.feed}` : ''}`, 15000);
+    }
+  }
 
   private api?: { close: () => void; port: number; host: string };
   private apiError?: string;
@@ -219,6 +263,8 @@ export default class HelmPlugin extends Plugin {
   }
 
   today(): IsoDate { return todayLocal(); }
+  feedStatus(id: string): { events: number; fetchedAt?: number; error?: string } { return this.external.status(id); }
+  refreshFeeds(): Promise<void> { return this.external.refresh(true); }
   projectTitle(id: string): string | undefined { return this.index?.snapshot.projects.get(id)?.title; }
   dailyConfig(): { folder: string; format: string; template: string } { return this.daily; }
   onSettingsChanged(): void { void this.index.rebuild(); }
@@ -230,6 +276,9 @@ export default class HelmPlugin extends Plugin {
     this.settings = { ...DEFAULT_SETTINGS, ...(loaded ?? {}) };
     if (!Array.isArray(this.settings.extraFolders)) this.settings.extraFolders = [];
     const cc = this.settings.calendarColors as Partial<HelmSettings['calendarColors']> | undefined;
+    if (!Array.isArray(this.settings.calendarFeeds)) this.settings.calendarFeeds = [];
+    if (!Array.isArray(this.settings.calendarViews)) this.settings.calendarViews = [];
+    if (![15, 30, 60].includes(this.settings.calendarSlotMinutes)) this.settings.calendarSlotMinutes = 15;
     this.settings.calendarColors = { tags: { ...(cc?.tags ?? {}) }, projects: { ...(cc?.projects ?? {}) }, style: cc?.style === 'solid' ? 'solid' : 'tinted' };
   }
 
@@ -377,6 +426,7 @@ export default class HelmPlugin extends Plugin {
       run: (label, fn) => this.run(label, fn),
       trackModal: (m) => { this.openModals.add(m); const orig = m.onClose?.bind(m); m.onClose = () => { orig?.(); this.openModals.delete(m); }; },
       resourceUrl: (path) => this.vault.resourceUrl(path),
+      ...(this.external ? { external: this.external } : {}),
       // Only when there is a command to run: with the setting cleared, Helm sizes the day itself.
       ...(this.settings.claudeCommand.trim() ? { runClaude: (args: string[], stdin: string) => this.runClaude(args, stdin) } : {}),
     };

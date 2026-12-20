@@ -3,6 +3,7 @@ import type { App } from 'obsidian';
 import type { HelmSettings, IsoDate, Task } from '../core/types';
 import type { HelmIndex } from '../data/index';
 import type { Mutations } from '../data/mutations';
+import type { ExternalCalendars } from '../data/external';
 
 export type TabId = 'today' | 'week' | 'projects' | 'inbox' | 'review' | 'horizons' | 'dashboard' | 'habits';
 
@@ -29,6 +30,8 @@ export interface UiContext {
   resourceUrl: (path: string) => string | undefined;
   /** Register an open modal so the plugin can close it on unload (a reload must never leave a dead overlay). */
   trackModal: (m: { close: () => void; onClose?: () => void }) => void;
+  /** Calendar feeds, read-only on the grid. Absent in tests and on a context without the plugin. */
+  external?: ExternalCalendars;
   /** Run the Claude CLI with a prompt on stdin; undefined when no command is configured. */
   runClaude?: (args: string[], stdin: string) => Promise<string>;
 }

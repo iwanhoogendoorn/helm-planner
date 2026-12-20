@@ -15,6 +15,7 @@ if (typeof HTMLElement !== 'undefined') {
   proto['createDiv'] = function (this: HTMLElement, o?: { text?: string; cls?: string }) { return (this as unknown as { createEl: (t: string, o?: unknown) => HTMLElement }).createEl('div', o); };
 }
 /* Minimal obsidian stub for unit tests (jsdom for UI tests). */
+export const requestUrl = async (_o: { url: string }): Promise<{ text: string }> => { throw new Error('no network in tests'); };
 export class Plugin { app: unknown; manifest: unknown; constructor(app: unknown, manifest: unknown) { this.app = app; this.manifest = manifest; } }
 export class ItemView { contentEl: HTMLElement; app: unknown; navigation = true; constructor(public leaf: unknown) { this.contentEl = document.createElement('div'); } async setState(): Promise<void> {} }
 export class WorkspaceLeaf {}

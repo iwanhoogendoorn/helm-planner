@@ -1365,3 +1365,41 @@ button.helm-subhabit-summary.is-met { color: var(--text-normal); }
 .helm-color-rules { display: flex; flex-direction: column; gap: 6px; }
 .helm-color-rule { display: flex; align-items: center; gap: 8px; }
 .helm-color-rule .helm-swatch { width: 22px; height: 22px; }
+
+/* ── Calendar, round two: check, feeds, off hours, slots, backlog, filter ──── */
+.helm-cal-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; min-width: 0; padding: 0; margin: 0 5px 0 0; vertical-align: -2px; border-radius: 50%; border: 1.5px solid currentColor; background: transparent; box-shadow: none; opacity: 0.55; cursor: pointer; }
+.helm-cal-check:hover { opacity: 1; background: color-mix(in srgb, currentColor 15%, transparent); }
+.helm-cal-check.is-done { opacity: 0.9; background: var(--color-green); border-color: var(--color-green); color: #fff; }
+.helm-cal-check svg { width: 10px; height: 10px; }
+.helm-cal-event.is-compact .helm-cal-check { align-self: center; }
+.helm-cal-event.is-feed { cursor: default; border-style: dashed; }
+.helm-cal-event.is-feed:not(.has-color) { background: var(--background-secondary-alt); }
+.helm-cal-feed-icon { display: inline-flex; margin-right: 4px; opacity: 0.6; vertical-align: -2px; }
+.helm-cal-feed-icon svg { width: 11px; height: 11px; }
+.helm-month-item.is-feed { font-style: italic; }
+.helm-cal-off { position: absolute; left: 0; right: 0; background: var(--background-modifier-hover); opacity: 0.55; pointer-events: none; z-index: 0; }
+.helm-cal-grid[data-slot="15"] .helm-cal-slot { background-image: linear-gradient(to bottom, transparent calc(50% - 0.5px), color-mix(in srgb, var(--background-modifier-border) 50%, transparent) calc(50% - 0.5px), color-mix(in srgb, var(--background-modifier-border) 50%, transparent) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+.helm-cal-grid[data-slot="30"] .helm-cal-slot { background-image: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--background-modifier-border) calc(50% - 0.5px), var(--background-modifier-border) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+.helm-cal-filter, .helm-cal-backlog-toggle { display: inline-flex; align-items: center; gap: 5px; }
+.helm-cal-filter.is-active, .helm-cal-backlog-toggle.is-active { color: var(--text-accent); border-color: var(--interactive-accent); }
+.helm-cal-filter span { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.helm-cal-with-backlog { display: flex; gap: 10px; align-items: stretch; }
+.helm-cal-main { flex: 1 1 auto; min-width: 0; }
+.helm-backlog { flex: 0 0 260px; width: 260px; min-width: 0; max-width: 260px; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; height: max(360px, calc(100cqh - 15rem)); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); padding: 8px; background: var(--background-secondary); }
+.helm-backlog.is-dropping { outline: 2px dashed var(--interactive-accent); outline-offset: -2px; }
+.helm-backlog-head { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.helm-backlog-title { flex: 1 1 auto; }
+.helm-backlog-search { width: 100%; }
+.helm-backlog-list { min-width: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.helm-backlog-row { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 4px 6px; border-radius: 6px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); font-size: 12px; cursor: grab; }
+.helm-backlog-row:hover { border-color: var(--interactive-accent); }
+.helm-backlog-row.is-dragging { opacity: 0.4; }
+.helm-backlog-row.has-color { border-left: 3px solid var(--ev-color); }
+.helm-backlog-grip { display: inline-flex; opacity: 0.4; }
+.helm-backlog-grip svg { width: 12px; height: 12px; }
+.helm-backlog-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.helm-backlog-row .helm-chip { flex: none; max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.helm-backlog-foot { font-size: 11px; }
+.helm-feed-url { min-width: 260px; }
+.helm-statusbar { cursor: pointer; }
+@container (max-width: 700px) { .helm-cal-with-backlog { flex-direction: column; } .helm-backlog { flex-basis: auto; width: auto; max-width: none; height: 260px; } }

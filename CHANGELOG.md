@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.64.0 — 2026-12-20
+
+More from Full Calendar, on the Calendar tab's grid:
+
+- **A check on every block.** Click the little circle to mark a task done right
+  on the grid (click again to open it again); the block itself still opens the
+  task.
+- **"Only this one, or the whole series?"** Dropping one turn of a repeating
+  task somewhere new asks; the whole series moves its rule and time with it.
+- **Unplanned, beside the grid.** The **Unplanned** button opens a panel with
+  everything that has no day yet (inbox, project tasks without a date, loose
+  tasks), searchable. Drag a row onto a day or an hour to plan it; drag a block
+  back onto the panel to take it off the calendar.
+- **Hover preview.** Ctrl/Cmd-hover a block (or a backlog row) to preview the
+  note it lives in, at its line.
+- **Slot length and working hours.** Settings → View → Calendar: snap to 15,
+  30 or 60 minutes; the hours before *Day starts* and after *Day ends* are
+  shaded.
+- **Calendar feeds (read-only).** Settings → View → Calendar feeds: paste the
+  secret iCal (.ics) address of a Google, Outlook or iCloud calendar. Its
+  events show on the grid and in Month in their own colour, dashed, never
+  edited; repeating events, time zones, moved and cancelled turns are handled.
+  Click one to see it, or **Make a task of it**. Read again every 15 minutes.
+- **What is on now, and reminders.** The status bar says "Now: Standup · 12
+  min left" or "Next: Lunch at 12:30" (click it for today on the calendar), and
+  you can be reminded 5–30 minutes before a timed task or feed event starts.
+- **Saved views.** The **Filter** button shows only some projects and #tags;
+  save the filter as a named view ("Work", "Music") and switch between them.
+
 ## 1.63.0 — 2026-12-20
 
 - **The calendar drags like Full Calendar.** Pull the bottom edge of a block on
