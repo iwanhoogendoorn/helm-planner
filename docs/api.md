@@ -345,7 +345,10 @@ pages one note's tasks for an expanded group. `GET /week?anchor=2026-09-11` → 
 [ { date, open, done, minutes } ], overdue, unscheduledDue }`. `GET /calendar?from=&to=`
 (at most 400 days) → `{ days: [ { date, open, done, dueUnplanned, minutes, openRefs, doneRefs,
 dueUnplannedRefs } ] }`; add `&tasks=true` for `openTasks`, `doneTasks`, `dueUnplannedTasks`
-instead of refs.
+instead of refs. Since 1.64.0 it also carries `feedEvents: [ { date, title, allDay, start, end,
+feed, color, location } ]` — events from the calendar feeds set up in the plugin, read-only — and
+`colorStyle` (`tinted` | `solid`). Every task object carries `color` (`#rrggbb`, or a habit colour
+name like `green`) and `colorFrom` (`tag` | `project` | `habit`) when it has a calendar colour.
 
 ### Periods, horizons, goals
 

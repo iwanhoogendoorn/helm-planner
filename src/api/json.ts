@@ -20,6 +20,8 @@ import { followsOf, followUpsOf, goalProgress, isBlocked, isOpen, misfiledDate, 
 import { profileFor } from '../core/profiles';
 import type { SearchHit } from '../data/search';
 import type { DayLayout } from '../data/timegrid';
+import { eventColor } from '../core/eventColor';
+import type { ExternalCalendars } from '../data/external';
 
 export interface ApiDeps {
   index: HelmIndex;
@@ -35,6 +37,8 @@ export interface ApiDeps {
   read: (path: string) => Promise<string>;
   /** Read a file's bytes — a habit's icon image. */
   readBinary?: (path: string) => Promise<ArrayBuffer>;
+  /** Calendar feeds, for `GET /calendar` (since 1.64.0). */
+  external?: ExternalCalendars;
 }
 
 /** One request's view of the world: the deps plus a health cache that lives as long as the request. */
@@ -94,6 +98,8 @@ export function taskJson(t: Task, c: Ctx): Record<string, unknown> {
     part: t.part ?? null,
     time: t.time?.start ?? null,
     timeEnd: t.time?.end ?? null,
+    // The calendar colour it is drawn in (a #tag's, a project's or a habit's), since 1.64.0.
+    ...(colorJson(t, c)),
     timeBlock: t.time ? { start: t.time.start, ...(t.time.end ? { end: t.time.end } : {}) } : null,
     effortMinutes: t.effortMinutes ?? null,
     effortRaw: t.effortRaw ?? null,
@@ -326,3 +332,12 @@ export function hitJson(h: SearchHit, c: Ctx): Record<string, unknown> {
     ...(h.drawing ? { drawing: drawingJson(h.drawing) } : {}),
   };
 }
+
+/** `{ color, colorFrom }` when the task has a calendar colour, else nothing. Habit colours go as their name. */
+function colorJson(t: Task, c: Ctx): Record<string, unknown> {
+  const e = eventColor(t, c.settings().calendarColors, c.index.snapshot.habits);
+  if (!e) return {};
+  const m = /^var\(--color-(\w+)\)$/.exec(e.color);
+  return { color: m ? m[1] : e.color, colorFrom: e.source };
+}
+

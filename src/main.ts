@@ -205,6 +205,7 @@ export default class HelmPlugin extends Plugin {
           vaultName: this.app.vault.getName(),
           read: (path) => this.vault.read(path),
           readBinary: (path) => this.vault.readBinary(path),
+          external: this.external,
         },
       });
     } catch (e) {

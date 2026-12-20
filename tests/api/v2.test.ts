@@ -1079,3 +1079,16 @@ describe('v2 · Phase C part 2: phases, drawings on /files, inbox cap, attached-
     expect((await call('GET', 'inbox/notes')).status).toBe(400);
   });
 });
+
+describe('v2 · calendar colours and feeds (1.64.0)', () => {
+  it('a task carries its calendar colour, and GET /calendar the feed events', async () => {
+    const { call, settings } = await api();
+    settings.calendarColors = { tags: { meeting: '#0090ff' }, projects: {}, style: 'solid' };
+    await call('POST', 'tasks', { text: 'Planning #meeting', date: TODAY });
+    const cal = (await call('GET', 'calendar', undefined, { from: TODAY, to: TODAY, tasks: 'true' })).body;
+    const t = cal.days[0].openTasks.find((x: any) => x.text.includes('Planning'));
+    expect(t).toMatchObject({ color: '#0090ff', colorFrom: 'tag' });
+    expect(cal.colorStyle).toBe('solid');
+    expect(cal.feedEvents).toEqual([]);                    // no feeds wired in: an empty list, not missing
+  });
+});

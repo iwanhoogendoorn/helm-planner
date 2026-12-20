@@ -218,8 +218,12 @@ async function route(parts: string[], method: string, req: ApiRequest, d: Ctx): 
     const embed = req.query['tasks'] === 'true';
     const days = tasksByDay(d.index.snapshot, from, to, d.settings());
     const list = embed ? (ts: Task[]) => ts.map((t) => taskJson(t, d)) : (ts: Task[]) => ts.map(refOf);
+    // Events from the calendar feeds, read-only, since 1.64.0.
+    const feeds = (d.external?.tasksBetween(from, to) ?? []).map((t) => ({ date: t.noteDate, title: t.text, allDay: !t.time, start: t.time?.start ?? null, end: t.time?.end ?? null, feed: t.external?.feed, color: t.external?.color ?? null, location: t.external?.location ?? null }));
     return ok({
       from, to,
+      feedEvents: feeds,
+      colorStyle: d.settings().calendarColors?.style ?? 'tinted',
       days: [...days.values()].map((b) => ({ date: b.date, open: b.open.length, done: b.done.length, dueUnplanned: b.dueUnplanned.length, minutes: b.minutes, ...(embed ? { openTasks: list(b.open), doneTasks: list(b.done), dueUnplannedTasks: list(b.dueUnplanned) } : { openRefs: list(b.open), doneRefs: list(b.done), dueUnplannedRefs: list(b.dueUnplanned) }) })),
     });
   }
