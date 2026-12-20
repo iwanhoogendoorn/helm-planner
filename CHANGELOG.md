@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.66.0 — 2026-12-20
+
+- **Add subtasks, many at once.** "Add subtask…" now keeps its window open:
+  type one, press Enter, type the next. Paste a list and each line becomes a
+  subtask (list markers and checkboxes are dropped). What is already under the
+  task and what you just added is listed, with a tick once it is written. Enter
+  on an empty line, or Done, closes the window.
+
 ## 1.65.0 — 2026-12-20
 
 - **API for the iPhone calendar:** `GET /calendar` carries `feedEvents` (the
