@@ -1403,3 +1403,18 @@ button.helm-subhabit-summary.is-met { color: var(--text-normal); }
 .helm-feed-url { min-width: 260px; }
 .helm-statusbar { cursor: pointer; }
 @container (max-width: 700px) { .helm-cal-with-backlog { flex-direction: column; } .helm-backlog { flex-basis: auto; width: auto; max-width: none; height: 260px; } }
+
+/* Add subtasks: one window for many */
+.helm-subtask-modal .helm-subtask-input { width: 100%; min-height: 2.2em; resize: none; overflow-y: auto; font: inherit; line-height: 1.4; }
+.helm-subtask-modal .helm-subtask-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.helm-subtask-modal .helm-subtask-list:empty { display: none; }
+.helm-subtask-modal .helm-subtask-list li { padding: 3px 0 3px 22px; position: relative; font-size: var(--font-ui-small); }
+.helm-subtask-modal .helm-subtask-list li::before { position: absolute; left: 4px; width: 14px; text-align: center; }
+.helm-subtask-modal .helm-subtask-list li.is-existing { color: var(--text-muted); }
+.helm-subtask-modal .helm-subtask-list li.is-existing::before { content: '·'; }
+.helm-subtask-modal .helm-subtask-list li.is-pending { color: var(--text-muted); }
+.helm-subtask-modal .helm-subtask-list li.is-pending::before { content: '…'; }
+.helm-subtask-modal .helm-subtask-list li.is-added::before { content: '✓'; color: var(--color-green); }
+.helm-subtask-modal .helm-subtask-list li.is-failed { color: var(--text-error); }
+.helm-subtask-modal .helm-subtask-list li.is-failed::before { content: '!'; }
+.helm-subtask-modal .helm-subtask-count { color: var(--text-muted); font-size: var(--font-ui-small); align-self: center; }
