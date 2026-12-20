@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.65.0 — 2026-12-20
+
+- **API for the iPhone calendar:** `GET /calendar` carries `feedEvents` (the
+  calendar feeds' events, read-only) and `colorStyle`; every task carries its
+  calendar `color` and `colorFrom` when it has one.
+
 ## 1.64.0 — 2026-12-20
 
 More from Full Calendar, on the Calendar tab's grid:
