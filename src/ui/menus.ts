@@ -22,6 +22,7 @@ import { openTaskEditor } from './modals/taskEditor';
 import { PRIORITY_ORDER } from '../core/taskLine';
 import { DAY_PARTS, PART_LABEL, partOfTime, type DayPart } from '../core/dailyNote';
 import { confirmModal } from './modals/confirm';
+import { addColorItems } from './eventColors';
 
 export interface ScheduleOption { label: string; date: IsoDate | undefined; icon: string; /** The first day of next week: a line goes above it. */ weekBreak?: boolean }
 
@@ -179,6 +180,7 @@ export function taskMenu(ctx: UiContext, task: Task, ev: MouseEvent, opts: { onE
   // Every task gets the same Skip and Repeat items, so the menu has one shape whatever you right-click.
   addSkipItem(menu, ctx, task);
   menu.addItem((i) => { i.setTitle(task.recurrence?.parsed ? `Repeat — ${formatRecurrence(task.recurrence)}` : 'Repeat').setIcon('repeat'); const sub = (i as unknown as { setSubmenu: () => Menu }).setSubmenu(); addRepeatItems(sub, ctx, task); });
+  addColorItems(menu, ctx, task);
   menu.addSeparator();
   // Everything that moves the task lives under one word, and the word says where it is now — so the
   // menu reads as a fact and an offer, not a scattering of dates.

@@ -219,6 +219,7 @@ export default class HelmPlugin extends Plugin {
   }
 
   today(): IsoDate { return todayLocal(); }
+  projectTitle(id: string): string | undefined { return this.index?.snapshot.projects.get(id)?.title; }
   dailyConfig(): { folder: string; format: string; template: string } { return this.daily; }
   onSettingsChanged(): void { void this.index.rebuild(); }
 
@@ -228,6 +229,8 @@ export default class HelmPlugin extends Plugin {
     const loaded = (await this.loadData()) as Partial<HelmSettings> | null;
     this.settings = { ...DEFAULT_SETTINGS, ...(loaded ?? {}) };
     if (!Array.isArray(this.settings.extraFolders)) this.settings.extraFolders = [];
+    const cc = this.settings.calendarColors as Partial<HelmSettings['calendarColors']> | undefined;
+    this.settings.calendarColors = { tags: { ...(cc?.tags ?? {}) }, projects: { ...(cc?.projects ?? {}) }, style: cc?.style === 'solid' ? 'solid' : 'tinted' };
   }
 
   async saveSettings(): Promise<void> { await this.saveData(this.settings); }

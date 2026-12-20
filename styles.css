@@ -19,7 +19,7 @@
 .helm-tablist { display: contents; }
 .helm-root :focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 @keyframes helm-pulse { 50% { opacity: 0.4; } }
-@container (max-width: 520px) { .helm-tab-label { display: none; } .helm-day-title { min-width: 0; padding: 2px 6px; } .helm-day-title-sub { display: none; } .helm-day-actions .helm-btn span { display: none; } .helm-capacity-label { font-size: var(--font-ui-smaller); } }
+@container (max-width: 520px) { .helm-tab-label { display: none; } .helm-day-title { min-width: 0; padding: 2px 6px; } .helm-day-nav .helm-day-title, .helm-cal-gridhead .helm-day-title { width: 9.5em; } .helm-day-title-sub { display: none; } .helm-day-actions .helm-btn span { display: none; } .helm-capacity-label { font-size: var(--font-ui-smaller); } }
 
 /* Buttons */
 .helm-btn { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-ui-small); padding: 4px 10px; height: auto; line-height: 1.4; }
@@ -172,6 +172,10 @@
 .helm-day-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: var(--size-4-3) 0 var(--size-4-2); flex-wrap: wrap; }
 .helm-day-nav { display: flex; align-items: center; gap: 4px; }
 .helm-day-title { background: transparent; border: none; box-shadow: none; display: flex; flex-direction: column; align-items: center; padding: 2px 10px; cursor: pointer; height: auto; min-width: 150px; }
+/* One width whatever the date says ("Today" or "Wed 23 Dec 2027"), so the arrows and the buttons beside
+   them stay where they are while you click through the days. */
+.helm-day-nav .helm-day-title, .helm-cal-gridhead .helm-day-title { width: 15em; max-width: 100%; flex: none; }
+.helm-day-nav .helm-day-title > span, .helm-cal-gridhead .helm-day-title > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .helm-day-title:hover { background: var(--background-modifier-hover); }
 .helm-day-title-main { font-size: var(--font-ui-large); font-weight: 700; }
 .helm-day-title.is-today .helm-day-title-main { color: var(--text-accent); }
@@ -886,7 +890,12 @@ button.helm-month-wk:hover { color: var(--text-accent); }
 /* ── The calendar: a day drawn as time ──────────────────────────────── */
 .helm-cal-views .helm-seg { display: inline-flex; align-items: center; gap: 5px; }
 .helm-cal-gridhead { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; }
-.helm-cal-grid { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); overflow: hidden; background: var(--background-primary); }
+.helm-cal-grid { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); overflow: hidden; background: var(--background-primary);
+  /* One height for every day: the all-day row takes its room from the hours, not from the page, so the
+     box does not grow and shrink as you step from a day with no all-day tasks to one with five. */
+  display: flex; flex-direction: column; height: max(360px, calc(100cqh - 15rem)); }
+.helm-cal-grid > .helm-cal-head, .helm-cal-grid > .helm-cal-allday { flex: none; }
+.helm-cal-grid > .helm-cal-body { flex: 1 1 auto; min-height: 0; max-height: none; }
 .helm-cal-head, .helm-cal-allday { display: grid; grid-template-columns: 58px repeat(var(--cal-days, 7), minmax(0, 1fr)); }
 .helm-cal-body { display: grid; grid-template-columns: 58px repeat(var(--cal-days, 7), minmax(0, 1fr)); max-height: calc(100cqh - 20rem); overflow-y: auto; }
 .helm-cal-grid[data-days="1"] { --cal-days: 1; }
@@ -929,6 +938,12 @@ button.helm-month-wk:hover { color: var(--text-accent); }
 .helm-cal-event.tone-project { background: rgba(var(--color-cyan-rgb), 0.16); border-color: rgba(var(--color-cyan-rgb), 0.5); }
 .helm-cal-event.tone-habit { background: rgba(var(--color-purple-rgb), 0.16); border-color: rgba(var(--color-purple-rgb), 0.5); }
 .helm-cal-event.is-done { opacity: 0.55; }
+/* The bottom edge of a timed block: pull it to change when the block ends. */
+.helm-cal-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
+.helm-cal-resize::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 18px; margin-left: -9px; height: 2px; border-radius: 1px; background: currentColor; opacity: 0; transition: opacity 120ms; }
+.helm-cal-event:hover .helm-cal-resize::after, .helm-cal-event.is-resizing .helm-cal-resize::after { opacity: 0.45; }
+.helm-cal-event.is-resizing { z-index: 4; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
+.helm-cal-event.is-resizing::after { content: attr(data-resize-label); position: absolute; right: 4px; bottom: 8px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--background-primary); border-radius: 4px; padding: 0 4px; }
 .helm-cal-event.is-done .helm-cal-event-title { text-decoration: line-through; }
 
 
@@ -1333,3 +1348,20 @@ button.helm-subhabit-summary.is-met { color: var(--text-normal); }
 .helm-itemlog-row.is-drop-after { box-shadow: 0 2px 0 var(--interactive-accent); }
 .helm-itemlog-group.is-drop-into { outline: 2px dashed var(--interactive-accent); outline-offset: 2px; border-radius: var(--radius-s); }
 .helm-itemlog .helm-itemlog-grip { margin-right: -6px; }
+
+/* ── Calendar colours: a #tag's or a project's own colour (after Full Calendar) ──── */
+.helm-cal-event.has-color { background: color-mix(in srgb, var(--ev-color) 18%, var(--background-primary)); border-color: color-mix(in srgb, var(--ev-color) 55%, transparent); border-left: 3px solid var(--ev-color); }
+.helm-cal-event.has-color.is-solid { background: var(--ev-color); color: var(--ev-text, #fff); border-color: var(--ev-color); }
+.helm-cal-event.has-color.is-solid .helm-cal-event-time, .helm-cal-event.has-color.is-solid .helm-cal-ctx { color: inherit; opacity: 0.85; }
+.helm-month-item.has-color { border-left: 3px solid var(--ev-color); padding-left: 4px; background: color-mix(in srgb, var(--ev-color) 14%, transparent); border-radius: 3px; }
+.helm-month-item.has-color.is-solid { background: var(--ev-color); color: var(--ev-text, #fff); }
+.helm-month-item[draggable="true"] { cursor: grab; }
+.helm-month-item.is-dragging { opacity: 0.4; }
+.helm-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.helm-swatch { width: 32px; height: 32px; min-width: 0; padding: 0; border-radius: 50%; border: 2px solid transparent; box-shadow: none; cursor: pointer; }
+.helm-swatch.is-active { border-color: var(--text-normal); box-shadow: 0 0 0 2px var(--background-primary) inset; }
+.helm-swatch-custom { position: relative; overflow: hidden; background: conic-gradient(#e5484d, #ffc53d, #30a46c, #0090ff, #8e4ec6, #e5484d); }
+.helm-swatch-custom input[type="color"] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.helm-color-rules { display: flex; flex-direction: column; gap: 6px; }
+.helm-color-rule { display: flex; align-items: center; gap: 8px; }
+.helm-color-rule .helm-swatch { width: 22px; height: 22px; }

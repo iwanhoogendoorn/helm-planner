@@ -15,6 +15,7 @@ import { setShown } from './dom';
 import { DEFAULT_SETTINGS, type HelmSettings } from '../core/types';
 import type { PeriodKind } from '../core/periods';
 import { confirmModal } from './modals/confirm';
+import { CALENDAR_SWATCHES, normaliseTag } from '../core/eventColor';
 
 export const PERIOD_LABELS: Record<PeriodKind, string> = { year: 'Yearly', quarter: 'Quarterly', month: 'Monthly', week: 'Weekly' };
 
@@ -32,6 +33,8 @@ export interface SettingsHost extends Plugin {
   periodicConfigFor(kind: 'year' | 'quarter' | 'month' | 'week'): { folder: string; format: string; template: string };
   onSettingsChanged(): void;
   today(): string;
+  /** A project's title, for the calendar colour list. */
+  projectTitle?(id: string): string | undefined;
   apiStatus(): { running: boolean; port?: number; host?: string; urls: string[]; error?: string; mobile?: boolean };
   apiUrlsFor(bind: HelmSettings['apiBind'], port: number): string[];
   restartApi(): Promise<void>;
@@ -476,9 +479,38 @@ export class HelmSettingTab extends PluginSettingTab {
     this.dropdown(open.content, 'defaultTab', 'Tab to open on', '', { today: 'Today', week: 'Calendar', projects: 'Projects', habits: 'Habits', inbox: 'Inbox', review: 'Review', horizons: 'Horizons', dashboard: 'Dashboard' });
     this.toggle(open.content, 'openOnStartup', 'Open Helm on startup', 'Opens the Helm view when the vault loads.');
 
+    this.renderCalendarColors(body);
+
     const dev = this.group(body, { icon: 'bug', title: 'Developer', subtitle: 'Only useful when testing Helm itself.', chip: s.developerActions ? { text: 'on', tone: 'warn' } : { text: 'off', tone: 'pending' } });
     this.toggle(dev.content, 'developerActions', 'Developer actions', 'Adds the “Run self-test” command, which writes a report note into the vault.').settingEl.addClass('helm-setting-dev');
     if (s.developerActions) new Setting(dev.content).setName('Self-test').setDesc('Runs Helm’s checks against this vault and writes “Helm Self-Test Report.md”.').addButton((b) => b.setButtonText('Run self-test').onClick(() => { (this.app as unknown as { commands?: { executeCommandById?: (id: string) => void } }).commands?.executeCommandById?.('helm-planner:self-test'); }));
+  }
+
+  /** Calendar colours: tinted or solid, a colour per #tag, a colour per project (set from a task's menu). */
+  private renderCalendarColors(body: HTMLElement): void {
+    const cc = (): HelmSettings['calendarColors'] => this.host.settings.calendarColors;
+    const count = Object.keys(cc().tags).length + Object.keys(cc().projects).length;
+    const g = this.group(body, { icon: 'palette', title: 'Calendar colours', subtitle: 'Paint blocks on the calendar by #tag or by project. A tag colour wins over a project colour; a habit keeps its own.', chip: count ? { text: `${count} set`, tone: 'ok' } : { text: 'none yet', tone: 'pending' } });
+    const write = async (next: HelmSettings['calendarColors']): Promise<void> => { this.host.settings.calendarColors = next; await this.save(); this.renderBody(); };
+    new Setting(g.content).setName('Style').setDesc('Tinted is a soft fill with a coloured edge. Solid fills the block, with black or white text — whichever reads better.')
+      .addDropdown((d) => d.addOptions({ tinted: 'Tinted', solid: 'Solid' }).setValue(cc().style).onChange((v) => void write({ ...cc(), style: v === 'solid' ? 'solid' : 'tinted' })));
+    const rule = (label: string, color: string, onColor: (c: string) => void, onRemove: () => void): void => {
+      new Setting(g.content).setName(label)
+        .addColorPicker((p) => p.setValue(color).onChange((c) => onColor(c)))
+        .addExtraButton((b) => b.setIcon('x').setTooltip('No colour').onClick(onRemove));
+    };
+    for (const [tag, color] of Object.entries(cc().tags).sort()) {
+      rule(`#${tag}`, color, (c) => void write({ ...cc(), tags: { ...cc().tags, [tag]: c } }), () => { const tags = { ...cc().tags }; delete tags[tag]; void write({ ...cc(), tags }); });
+    }
+    for (const [id, color] of Object.entries(cc().projects)) {
+      rule(`Project: ${this.host.projectTitle?.(id) ?? id}`, color, (c) => void write({ ...cc(), projects: { ...cc().projects, [id]: c } }), () => { const projects = { ...cc().projects }; delete projects[id]; void write({ ...cc(), projects }); });
+    }
+    let tagIn = '';
+    let colorIn = CALENDAR_SWATCHES[Object.keys(cc().tags).length % CALENDAR_SWATCHES.length]!;
+    new Setting(g.content).setName('Add a tag colour').setDesc('A project gets its colour from a task’s menu: right-click → Colour on the calendar.')
+      .addText((t) => t.setPlaceholder('#meeting').onChange((v) => { tagIn = v; }))
+      .addColorPicker((p) => p.setValue(colorIn).onChange((c) => { colorIn = c; }))
+      .addButton((b) => b.setButtonText('Add').onClick(() => { const tag = normaliseTag(tagIn); if (tag) void write({ ...cc(), tags: { ...cc().tags, [tag]: colorIn } }); }));
   }
 
   // ── about ─────────────────────────────────────────────────────────────

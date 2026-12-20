@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.63.0 — 2026-12-20
+
+- **The calendar drags like Full Calendar.** Pull the bottom edge of a block on
+  the time grid to change when it ends (snapped to the quarter hour, never
+  shorter than one; the times show while you pull). Drop a timed block on the
+  all-day row and it loses its hour; drop an all-day one on the grid and it gets
+  one. In Month, every task line in a cell can be picked up and dropped on
+  another day, and a click on one opens it.
+- **Colours on the calendar.** Give a #tag or a project its own colour:
+  right-click a task → **Colour on the calendar**, or Settings → View →
+  **Calendar colours**. A tag colour wins over a project colour; a habit keeps
+  its own. **Tinted** (soft fill, coloured edge) or **Solid** (full colour, with
+  black or white text, whichever reads better).
+- **The day box keeps one size.** Clicking to the next day no longer resizes
+  the date between the arrows (so they stop jumping), and the calendar grid
+  stays the same height whether a day has no all-day tasks or five.
+
 ## 1.62.0 — 2026-11-23
 
 - **A sub-habit links to its song or exercise, as often as you like.** Each song

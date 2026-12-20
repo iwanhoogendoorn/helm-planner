@@ -16,14 +16,16 @@ import { openPlanWeekAi } from '../modals/planWeekAi';
 import { renderToday } from './today';
 import { openPlanDay } from '../modals/planDay';
 import { openProjectForm } from '../modals/projectForm';
-import { pickProject } from '../menus';
+import { pickProject, taskMenu } from '../menus';
 import { barChart } from '../charts';
 import { crumbBar, dateCrumbs } from '../crumbs';
 import { drawingsButton, targetForPeriod } from '../drawings';
 import { notesButton } from '../notes';
 import { dayMenu, firstUsefulDay, onDayContext, periodMenu } from '../dayMenu';
 import { openCapture } from '../modals/capture';
-import { dragKeys, selection } from '../selection';
+import { dragKeys, selection, setDragKeys } from '../selection';
+import { paintEvent } from '../eventColors';
+import { openTaskEditor } from '../modals/taskEditor';
 import { renderTimeGrid } from '../calendarGrid';
 import { comicBadge, comicsButton, hasComic } from '../dayPictures';
 
@@ -150,7 +152,16 @@ function renderMonth(ctx: UiContext, root: HTMLElement, period: Period, days: Ma
       ));
       onDayContext(cell, ctx, b.date);
       const items = h('div', { cls: 'helm-month-items' });
-      for (const t of b.open.slice(0, 3)) items.appendChild(h('div', { cls: ['helm-month-item', t.projectTitle && 'is-project'], title: `${t.text}${t.projectTitle ? ` · ${t.projectTitle}` : ''}` }, t.time ? h('span', { cls: 'helm-time', text: t.time.start }) : null, richText(t.text)));
+      for (const t of b.open.slice(0, 3)) {
+        // Each line is a task you can pick up and drop on another day, like a block on the time grid.
+        const item = h('div', { cls: ['helm-month-item', t.projectTitle && 'is-project'], attr: { draggable: 'true' }, title: `${t.text}${t.projectTitle ? ` · ${t.projectTitle}` : ''}` }, t.time ? h('span', { cls: 'helm-time', text: t.time.start }) : null, richText(t.text));
+        item.addEventListener('dragstart', (ev) => { ev.stopPropagation(); setDragKeys(ev, t.key); item.classList.add('is-dragging'); });
+        item.addEventListener('dragend', () => item.classList.remove('is-dragging'));
+        item.addEventListener('click', (ev) => { ev.stopPropagation(); openTaskEditor(ctx, t); });
+        item.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); taskMenu(ctx, t, ev); });
+        paintEvent(ctx, item, t);
+        items.appendChild(item);
+      }
       if (b.open.length > 3) items.appendChild(h('div', { cls: 'helm-hint', text: `+${b.open.length - 3} more` }));
       cell.appendChild(items);
       dropZone(ctx, cell, b.date);

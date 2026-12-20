@@ -21,6 +21,7 @@ import { plainLabel } from '../core/label';
 import { dragKeys, selection, setDragKeys } from './selection';
 import { onDayContext } from './dayMenu';
 import { comicBadge } from './dayPictures';
+import { paintEvent } from './eventColors';
 
 const PX_PER_HOUR = 56;
 
@@ -63,7 +64,12 @@ function dropOnDay(ctx: UiContext, el: HTMLElement, date: IsoDate, timeAt?: (ev:
         if (at) {
           const length = t.time?.end ? toMinutes(t.time.end) - toMinutes(t.time.start) : t.effortMinutes;
           await ctx.mutations.scheduleAt(key, date, { start: at, ...(length ? { end: toHhmm(toMinutes(at) + length) } : {}) });
-        } else await ctx.mutations.schedule(key, date);
+        } else {
+          // Dropped on the all-day row: it keeps the day and loses the hour, so it lands where it was put.
+          // The time comes off first, on the line where it is, so the key is still good for the move.
+          if (t.time) await ctx.mutations.updateTask(key, { time: undefined });
+          await ctx.mutations.schedule(key, date);
+        }
       }
       selection.clear();
     });
@@ -99,6 +105,7 @@ function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HT
     opts.compact && context.length ? h('span', { cls: 'helm-cal-event-context is-inline' }, ...context.map(ctxChip)) : null,
     !opts.compact && context.length ? h('div', { cls: 'helm-cal-event-context' }, ...context.map(ctxChip)) : null,
   );
+  paintEvent(ctx, box, t);
   box.addEventListener('dragstart', (ev) => {
     ev.stopPropagation();
     setDragKeys(ev, t.key);
@@ -109,6 +116,47 @@ function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HT
   });
   box.addEventListener('dragend', () => { grabOffset = 0; grabLength = 0; box.classList.remove('is-dragging'); });
   return box;
+}
+
+/**
+ * The bottom edge of a box is a handle: pull it down or up to change when the block ends, snapped to the
+ * quarter hour and never shorter than one. The start stays where it is; the end time is written on the
+ * task line (⏰ start–end) when you let go.
+ */
+function resizeHandle(ctx: UiContext, box: HTMLElement, col: HTMLElement, t: Task, start: number, from: number, to: number): void {
+  const handle = box.appendChild(h('div', { cls: 'helm-cal-resize', title: 'Drag to change when it ends', attr: { 'aria-label': 'Change the end time' } }));
+  let end: number | undefined;
+  const endAt = (clientY: number): number => Math.max(start + 15, snapToSlot(clientY - col.getBoundingClientRect().top, from, to, { pxPerHour: PX_PER_HOUR, step: 15, length: 0 }));
+  const paint = (m: number): void => {
+    box.style.height = `${Math.max(18, ((m - start) / 60) * PX_PER_HOUR - 2)}px`;
+    box.dataset.resizeLabel = `${toHhmm(start)}–${toHhmm(m)}`;
+  };
+  handle.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();                       // not a new slot, and not the start of a move
+    box.draggable = false;
+    box.classList.add('is-resizing');
+    end = endAt(ev.clientY);
+    try { handle.setPointerCapture(ev.pointerId); } catch { /* synthetic events have no live pointer */ }
+  });
+  handle.addEventListener('pointermove', (ev) => { if (end === undefined) return; end = endAt(ev.clientY); paint(end); });
+  const finish = (commit: boolean): void => {
+    if (end === undefined) return;
+    const m = end;
+    end = undefined;
+    box.draggable = true;
+    box.classList.remove('is-resizing');
+    delete box.dataset.resizeLabel;
+    const was = t.time?.end ? toMinutes(t.time.end) : undefined;
+    if (!commit || m === was || !t.time) { ctx.refresh(); return; }
+    const time = { start: t.time.start, end: toHhmm(Math.min(m, 24 * 60 - 1)) };
+    void ctx.run('Change the end time', () => ctx.mutations.updateTask(t.key, { time }));
+  };
+  handle.addEventListener('pointerup', (ev) => { ev.stopPropagation(); finish(true); });
+  handle.addEventListener('pointercancel', () => finish(false));
+  // A click on the handle is the end of a resize, not a click on the box.
+  handle.addEventListener('click', (ev) => ev.stopPropagation());
 }
 
 /**
@@ -209,6 +257,7 @@ export function renderTimeGrid(ctx: UiContext, root: HTMLElement, dates: IsoDate
       box.style.height = `${Math.max(18, ((e.end - e.start) / 60) * PX_PER_HOUR - 2)}px`;
       box.style.left = `calc(${(e.column / e.columns) * 100}% + 2px)`;
       box.style.width = `calc(${(1 / e.columns) * 100}% - 4px)`;
+      if (isOpen(e.task) && e.task.time) resizeHandle(ctx, box, col, e.task, e.start, from, to);
       col.appendChild(box);
     }
     if (isToday) {

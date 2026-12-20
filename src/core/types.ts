@@ -4,6 +4,7 @@
  * Markdown is the source of truth. Everything in this file is a *reading* of
  * markdown lines; nothing is stored anywhere else.
  */
+import type { CalendarColors } from './eventColor';
 
 export type IsoDate = string; // YYYY-MM-DD
 
@@ -391,9 +392,12 @@ export interface HelmSettings {
   unfoldedTasks: string[];
   indentUnit: string;
   developerActions: boolean;
+  /** Colours on the calendar: per #tag and per project, tinted or solid. */
+  calendarColors: CalendarColors;
 }
 
 export const DEFAULT_SETTINGS: HelmSettings = {
+  calendarColors: { tags: {}, projects: {}, style: 'tinted' },
   daybookHeading: 'Daybook',
   claudeCommand: 'claude',
   focusMaxMinutes: 50,
