@@ -25,6 +25,7 @@ import { dayMenu, firstUsefulDay, onDayContext, periodMenu } from '../dayMenu';
 import { openCapture } from '../modals/capture';
 import { dragKeys, selection, setDragKeys } from '../selection';
 import { paintEvent } from '../eventColors';
+import { stepsChip, stepsOf } from '../calendarSteps';
 import { openTaskEditor } from '../modals/taskEditor';
 import { renderTimeGrid } from '../calendarGrid';
 import { backlogPanel, filterButton, passes, type CalendarFilter } from '../calendarExtras';
@@ -160,7 +161,7 @@ function renderMonth(ctx: UiContext, root: HTMLElement, period: Period, days: Ma
       for (const t of feed.slice(0, 2)) { const line = items.appendChild(h('div', { cls: 'helm-month-item is-feed has-color', title: `${t.text} · ${t.external?.feed}` }, t.time ? h('span', { cls: 'helm-time', text: t.time.start }) : null, h('span', { text: t.text }))); if (t.external?.color) line.style.setProperty('--ev-color', t.external.color); }
       for (const t of open.slice(0, 3)) {
         // Each line is a task you can pick up and drop on another day, like a block on the time grid.
-        const item = h('div', { cls: ['helm-month-item', t.projectTitle && 'is-project'], attr: { draggable: 'true' }, title: `${t.text}${t.projectTitle ? ` · ${t.projectTitle}` : ''}` }, t.time ? h('span', { cls: 'helm-time', text: t.time.start }) : null, richText(t.text));
+        const item = h('div', { cls: ['helm-month-item', t.projectTitle && 'is-project'], attr: { draggable: 'true' }, title: `${t.text}${t.projectTitle ? ` · ${t.projectTitle}` : ''}` }, t.time ? h('span', { cls: 'helm-time', text: t.time.start }) : null, richText(t.text), stepsChip(stepsOf(ctx, t)));
         item.addEventListener('dragstart', (ev) => { ev.stopPropagation(); setDragKeys(ev, t.key); item.classList.add('is-dragging'); });
         item.addEventListener('dragend', () => item.classList.remove('is-dragging'));
         item.addEventListener('click', (ev) => { ev.stopPropagation(); openTaskEditor(ctx, t); });

@@ -10,6 +10,7 @@
 import type { HelmSettings, IsoDate, Task } from '../core/types';
 import { MONTH_SHORT, WEEKDAY_SHORT, isoWeekday } from '../core/dates';
 import { isOpen, type DayBucket } from '../data/planner';
+import { stepsChip, stepsList, stepsOf } from './calendarSteps';
 import { taskContext, type TaskContextKind } from '../data/taskContext';
 import { gridHours, layOutDay, snapToSlot, toHhmm, toMinutes, toneOf, type DayLayout } from '../data/timegrid';
 import { h, icon } from './dom';
@@ -143,6 +144,7 @@ const ctxChip = (c: { icon: string; text: string; kind: string; title: string })
 function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HTMLElement {
   if (t.external) return feedBox(ctx, t, opts);
   const context = contextOf(ctx, t);
+  const steps = stepsOf(ctx, t);
   // Done in one click, right on the grid — the box itself still opens the task.
   const check = h('button', {
     cls: ['helm-cal-check', !isOpen(t) && 'is-done'],
@@ -150,7 +152,7 @@ function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HT
     onClick: (ev) => { ev.stopPropagation(); void ctx.run(isOpen(t) ? 'Done' : 'Reopen', () => ctx.mutations.setStatus(t.key, isOpen(t) ? 'done' : 'todo')); },
   }, !isOpen(t) ? icon('check') : null);
   const box = h('div', {
-    cls: ['helm-cal-event', `tone-${toneOf(t)}`, !isOpen(t) && 'is-done', selection.has(t.key) && 'is-selected', opts.compact && 'is-compact'],
+    cls: ['helm-cal-event', `tone-${toneOf(t)}`, !isOpen(t) && 'is-done', selection.has(t.key) && 'is-selected', opts.compact && 'is-compact', steps.length > 0 && 'has-steps'],
     attr: { draggable: 'true', 'data-key': t.key },
     title: [`${plainLabel(t.text)}${t.time ? ` · ${t.time.start}${t.time.end ? `–${t.time.end}` : ''}` : ''}`, ...context.map((c) => c.title)].join('\n'),
     onClick: (ev) => { ev.stopPropagation(); openTaskEditor(ctx, t); },
@@ -163,8 +165,11 @@ function eventBox(ctx: UiContext, t: Task, opts: { compact?: boolean } = {}): HT
     // row, a month cell) names them on its one line, each giving way to just its icon when space runs out.
     !opts.compact && context.length ? h('span', { cls: 'helm-cal-ctx-icons' }, ...context.map((c) => icon(c.icon, `is-${c.kind}`))) : null,
     h('span', { cls: 'helm-cal-event-title', text: plainLabel(t.text) }),
+    stepsChip(steps),
     opts.compact && context.length ? h('span', { cls: 'helm-cal-event-context is-inline' }, ...context.map(ctxChip)) : null,
     !opts.compact && context.length ? h('div', { cls: 'helm-cal-event-context' }, ...context.map(ctxChip)) : null,
+    // The subtasks under it, each with its own check. A block shows as many as its height holds.
+    stepsList(ctx, steps, (s) => openTaskEditor(ctx, s)),
   );
   paintEvent(ctx, box, t);
   hoverPreview(ctx, box, t.path, t.line);

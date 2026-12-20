@@ -1418,3 +1418,20 @@ button.helm-subhabit-summary.is-met { color: var(--text-normal); }
 .helm-subtask-modal .helm-subtask-list li.is-failed { color: var(--text-error); }
 .helm-subtask-modal .helm-subtask-list li.is-failed::before { content: '!'; }
 .helm-subtask-modal .helm-subtask-count { color: var(--text-muted); font-size: var(--font-ui-small); align-self: center; }
+
+/* Subtasks on the calendar: a count on every block, the steps themselves where there is room */
+.helm-cal-steps-chip { display: inline-flex; align-items: center; gap: 2px; margin-left: 5px; padding: 0 4px; border-radius: 8px; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; vertical-align: 1px; background: color-mix(in srgb, currentColor 12%, transparent); opacity: 0.85; white-space: nowrap; }
+.helm-cal-steps-chip .svg-icon { width: 10px; height: 10px; }
+.helm-cal-steps-chip.is-complete { color: var(--color-green); }
+.helm-cal-steps { list-style: none; margin: 3px 0 0; padding: 0; }
+.helm-cal-step { display: flex; align-items: center; gap: 0; font-size: 11px; line-height: 1.35; min-width: 0; padding: 1px 0; }
+.helm-cal-step .helm-cal-step-check { width: 12px; height: 12px; margin-right: 5px; }
+.helm-cal-step-check .svg-icon { width: 9px; height: 9px; }
+.helm-cal-step-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.helm-cal-step-text:hover { text-decoration: underline; }
+.helm-cal-step.is-done .helm-cal-step-text { text-decoration: line-through; opacity: 0.65; }
+/* On the all-day row a block with steps wraps: its line, then its steps under it. */
+.helm-cal-event.is-compact.has-steps { flex-wrap: wrap; white-space: normal; }
+.helm-cal-event.is-compact.has-steps .helm-cal-steps { flex: 0 0 100%; margin: 1px 0 0 19px; }
+.helm-cal-event.is-compact.has-steps .helm-cal-event-title { white-space: nowrap; }
+.helm-month-item .helm-cal-steps-chip { margin-left: 4px; }
