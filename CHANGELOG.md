@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.70.0 — 2026-12-27
+
+- **Shorter periods roll up into longer ones.** A month's page shows its weeks,
+  a quarter its months, a half year its quarters, and the year all of them,
+  each in a section of its own. Goals that come back add up: "2 x songs" every
+  month reads 3/6 in the quarter and 3/24 in the year, from the same ticks.
+
 ## 1.69.0 — 2026-12-27
 
 - **Goals for a week, month, quarter, half year or year.** The Goals tab has a
