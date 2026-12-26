@@ -1,6 +1,7 @@
 /**
  * Goals of a year, read from headings. Under `## Goals` in a yearly note a sub-heading says how often its
- * goals count: `### Every day`, `### Every month`, `### This year`. Any other sub-heading (`### Travel`,
+ * goals count: `### Every day`, `### Every week`, `### Every month`, `### Every quarter`, `### Every half year`,
+ * `### This year`. Any other sub-heading (`### Travel`,
  * `### Buy`) is a list of its own for the year. Pure: no Obsidian, no index.
  */
 import type { GoalCadence } from './types';
@@ -8,12 +9,19 @@ import type { GoalCadence } from './types';
 export const DAY_HEADING = 'Every day';
 export const MONTH_HEADING = 'Every month';
 export const YEAR_HEADING = 'This year';
+export type GoalRepeat = Exclude<GoalCadence, 'once'>;
+/** The list each repeating kind of goal is on, shortest first. */
+export const REPEAT_HEADINGS: Record<GoalRepeat, string> = { day: DAY_HEADING, week: 'Every week', month: MONTH_HEADING, quarter: 'Every quarter', half: 'Every half year' };
+export const GOAL_REPEATS = Object.keys(REPEAT_HEADINGS) as GoalRepeat[];
 
 /** How often a goal under this heading counts; `once` for a plain list of the year. */
 export function cadenceOf(heading: string | undefined): GoalCadence {
   const t = (heading ?? '').trim().toLowerCase();
   if (/^(every\s*day|each day|per day|days?|daily)$/.test(t)) return 'day';
   if (/^(every\s*month|each month|per month|months?|monthly)$/.test(t)) return 'month';
+  if (/^(every\s*week|each week|per week|weeks?|weekly)$/.test(t)) return 'week';
+  if (/^(every\s*quarter|each quarter|per quarter|quarters?|quarterly)$/.test(t)) return 'quarter';
+  if (/^((every|each|per)\s*half([\s-]*year)?|(every|each) (6|six) months|half([\s-]*years?)?|halves|half[\s-]*yearly)$/.test(t)) return 'half';
   return 'once';
 }
 
@@ -21,8 +29,7 @@ export function cadenceOf(heading: string | undefined): GoalCadence {
 export function groupName(heading: string | undefined): string | undefined {
   const t = (heading ?? '').replace(/\s+/g, ' ').trim();
   const c = cadenceOf(t);
-  if (c === 'day') return DAY_HEADING;
-  if (c === 'month') return MONTH_HEADING;
+  if (c !== 'once') return REPEAT_HEADINGS[c];
   if (t === '' || /^(((this|every) )?years?|yearly|once|goals?|(\d{4})( goals?)?|(my )?goals? (for )?\d{4})$/i.test(t)) return undefined;
   return t;
 }
@@ -81,20 +88,29 @@ export function suggestHabit<T extends { title: string }>(text: string, habits: 
   return best;
 }
 
-export interface GoalDraft { text: string; done: boolean; group?: string }
+export interface GoalDraft { text: string; done: boolean; group?: string; /** Lines indented under it: its sub-goals. */ steps?: { text: string; done: boolean }[] }
 
-/** A pasted list of goals: headings name the lists, every bullet, checkbox or plain line is a goal. */
+/**
+ * A pasted list of goals: headings name the lists, every bullet, checkbox or plain line is a goal, and a line
+ * indented under a goal is a part of it. One stray space is not an indent.
+ */
 export function parseGoalList(raw: string): GoalDraft[] {
   const out: GoalDraft[] = [];
   let group: string | undefined;
+  let last: { draft: GoalDraft; indent: number } | undefined;
   for (const line of raw.split(/\r?\n/)) {
     if (line.trim() === '' || /^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue;
     const hd = /^\s*#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
-    if (hd) { group = groupName(hd[1]); continue; }
+    if (hd) { group = groupName(hd[1]); last = undefined; continue; }
     const m = /^\s*(?:(?:[-*+•]|\d+[.)])\s+)?(?:\[(.)\]\s*)?(.*)$/.exec(line)!;
     const text = m[2]!.replace(/\s+/g, ' ').trim();
     if (text === '') continue;
-    out.push({ text, done: /x/i.test(m[1] ?? ''), ...(group ? { group } : {}) });
+    const done = /x/i.test(m[1] ?? '');
+    const indent = /^\s*/.exec(line)![0].replace(/\t/g, '    ').length;
+    if (last && indent >= last.indent + 2) { (last.draft.steps ??= []).push({ text, done }); continue; }
+    const draft: GoalDraft = { text, done, ...(group ? { group } : {}) };
+    out.push(draft);
+    last = { draft, indent };
   }
   return out;
 }

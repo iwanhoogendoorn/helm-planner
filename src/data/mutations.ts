@@ -21,7 +21,7 @@ import { addDays, diffDays, formatDate } from '../core/dates';
 import { formatRecurrence, nextOccurrence, occursOn, parseRecurrence, shiftRecurrence } from '../core/recurrence';
 import { cleanGroup, cleanItemLink, formatHistoryEntry, formatPauseEntry, itemLineText, itemsFrontmatter, itemsNeeded, splitItemCount } from '../core/habit';
 import { derivedKey, uniqueId } from '../core/ids';
-import { goalHabitTitle, goalTaskText, groupName, parseGoalList, sameGroup, YEAR_HEADING, type GoalDraft } from '../core/goals';
+import { goalHabitTitle, goalTaskText, groupName, parseGoalList, REPEAT_HEADINGS, sameGroup, YEAR_HEADING, type GoalDraft, type GoalRepeat } from '../core/goals';
 import { tallyLineOn } from './goals';
 import { setFrontmatter, yamlScalar } from '../core/frontmatter';
 import { parseProject, renderProjectNote } from '../core/project';
@@ -34,7 +34,7 @@ import { dayPartOf, habitDue, habitOccurrences } from './habits';
 import { misfiledDate, seriesDate } from './planner';
 import { partWindow, preferredSlot } from './conflicts';
 import { toHhmm, toMinutes } from './timegrid';
-import { parsePeriod, periodContains, periodOf, type Period, type PeriodKind } from '../core/periods';
+import { parsePeriod, periodContains, periodOf, yearPeriod, type Period, type PeriodKind } from '../core/periods';
 import { bundledTemplate, bundledDailyTemplate, renderDailyTemplate, renderKnownTags, type TemplateConfig } from '../core/periodicTemplates';
 
 // Pure template rendering lives with the templates; re-exported for the callers that import it from here.
@@ -91,6 +91,14 @@ export interface AddTaskSpec {
 
 /** A line Helm meant to write is no longer where the index said, and cannot be told apart from the rest. */
 export class LineMovedError extends Error {}
+
+/** Where a goal can go: a list that repeats, one period, a list of the year, under another goal (or out of it), or a day. */
+export type GoalPlace =
+  | { every: GoalRepeat }
+  | { period: string }
+  | { list: string | null }
+  | { parent: string | null }
+  | { date: IsoDate };
 
 export const STATUS_RANK: Record<TaskStatus, number> = { todo: 0, doing: 1, waiting: 2, forwarded: 3, cancelled: 4, done: 5 };
 
@@ -2612,7 +2620,8 @@ export class Mutations {
   async ensurePeriodicNote(period: Period): Promise<string> {
     const path = this.index.periodicPath(period);
     if (await this.d.vault.exists(path)) return path;
-    await this.createFromTemplate(path, await this.periodicTemplate(period.kind), period.start, baseName(path));
+    const own = period.kind === 'half' ? yearPeriod(period.year) : period;
+    await this.createFromTemplate(path, await this.periodicTemplate(own.kind as PeriodKind), own.start, baseName(path));
     return path;
   }
 
@@ -2651,7 +2660,7 @@ export class Mutations {
 
   /**
    * Append a goal line under the Goals heading of the period's note (note and heading created when missing).
-   * `group` is the list it goes on in a yearly note: `Every day`, `Every month`, or one of your own (`Travel`).
+   * `group` is the list it goes on in a yearly note: `Every day`, `Every week`, or one of your own (`Travel`).
    */
   async addGoal(periodKey: string, text: string, group?: string): Promise<string> {
     const [id] = await this.writeGoals(periodKey, [{ text: text.trim(), done: false, ...(group ? { group } : {}) }]);
@@ -2668,7 +2677,8 @@ export class Mutations {
     const have = new Set(this.index.allGoals().filter((g) => g.periodKey === period.key).map((g) => sig(g.text, g.group)));
     const fresh = drafts.filter((d) => { const k = sig(d.text, d.group); if (have.has(k)) return false; have.add(k); return true; });
     if (fresh.length > 0) await this.writeGoals(period.key, fresh);
-    return { added: fresh.length, skipped: drafts.length - fresh.length };
+    const size = (ds: GoalDraft[]): number => ds.reduce((n, d) => n + 1 + (d.steps?.length ?? 0), 0);
+    return { added: size(fresh), skipped: size(drafts) - size(fresh) };
   }
 
   /** Write goal lines onto their lists in one save. Only a yearly note has lists; elsewhere they go under the heading itself. */
@@ -2677,14 +2687,17 @@ export class Mutations {
     if (!period) throw new Error(`Not a period: ${periodKey}`);
     const path = await this.ensurePeriodicNote(period);
     const ids: string[] = [];
-    const items = drafts.map((d) => {
-      const id = uniqueId('gol', (x) => ids.includes(x) || this.index.snapshot.tasks.has(x), this.d.rng);
-      ids.push(id);
-      return { group: period.kind === 'year' ? groupName(d.group) : undefined, line: serialiseTaskLine(newTaskLine(d.text, { id, created: this.today, ...(d.done ? { status: 'done', marker: 'x', done: this.today } : {}) })) };
-    });
+    const taken = new Set<string>();
+    const lineOf = (d: { text: string; done: boolean }, indent = ''): string => {
+      const id = this.newGoalId(taken);
+      if (indent === '') ids.push(id);
+      return serialiseTaskLine(newTaskLine(d.text, { id, created: this.today, ...(period.kind === 'half' && indent === '' ? { forPeriod: period.key } : {}), ...(d.done ? { status: 'done', marker: 'x', done: this.today } : {}) }, indent));
+    };
+    const unit = this.settings.indentUnit || '\t';
+    const items = drafts.map((d) => ({ group: period.kind === 'year' ? groupName(d.group) : undefined, lines: [lineOf(d), ...(d.steps ?? []).map((s) => lineOf(s, unit))] }));
     const groups = [...new Set(items.map((x) => x.group))];
     await this.editFile(path, (lines) => {
-      for (const group of groups) this.insertGoals(lines, group, items.filter((x) => x.group === group).map((x) => x.line), groups.length > 1);
+      for (const group of groups) this.insertGoals(lines, group, items.filter((x) => x.group === group).flatMap((x) => x.lines), groups.length > 1);
       return true;
     });
     return ids;
@@ -2730,9 +2743,132 @@ export class Mutations {
     const g = this.goalOrThrow(key);
     const t = this.fresh(g.key);
     if (t.id) return g;
-    const id = uniqueId('gol', (x) => this.index.snapshot.tasks.has(x), this.d.rng);
+    const id = this.newGoalId();
     await this.updateTask(t.key, { id });
     return this.goalOrThrow(id);
+  }
+
+  private newGoalId(taken: Set<string> = new Set()): string {
+    const id = uniqueId('gol', (x) => taken.has(x) || this.index.snapshot.tasks.has(x), this.d.rng);
+    taken.add(id);
+    return id;
+  }
+
+  /**
+   * Add a part to a goal: a line nested under it, on a day (`date`) when it is a task, for a period of its own
+   * when it is a goal, or neither. Returns its id.
+   */
+  async addGoalStep(key: string, text: string, opts: { date?: IsoDate; period?: string } = {}): Promise<string> {
+    const g = this.goalOrThrow(key);
+    if (text.trim() === '') throw new Error('A sub-goal needs text');
+    const period = opts.period ? parsePeriod(opts.period) : undefined;
+    if (opts.period && !period) throw new Error(`Not a period: ${opts.period}`);
+    const id = this.newGoalId();
+    await this.addTask({ text: text.trim(), parentKey: g.key, fields: { id, created: this.today, ...(opts.date ? { scheduled: opts.date } : {}), ...(period && period.key !== g.periodKey ? { forPeriod: period.key } : {}) } });
+    return id;
+  }
+
+  /**
+   * Move a goal, a sub-goal or a loose task (Today, Inbox, a note) to another place among the goals. Its 🆔 and
+   * everything indented under it come along. A goal that changes period stays on its line, which then says
+   * `[for:: …]`; only a change of list, of parent, or a task becoming a goal moves the line itself.
+   * `year` is whose lists are meant, for a task or a goal from another year. Returns the id it now has.
+   */
+  async moveGoal(key: string, to: GoalPlace, opts: { year?: number } = {}): Promise<string> {
+    let t = this.fresh(this.index.goal(key)?.key ?? this.index.taskById(key)?.key ?? key);
+    if (t.origin === 'daily-mirror' && t.mirrorOf && this.index.task(t.mirrorOf)) t = this.fresh(t.mirrorOf);
+    const isGoal = this.index.goal(t.key) !== undefined;
+    if (!isGoal) {
+      if (t.origin === 'project') throw new Error('This task belongs to a project. Count it toward a goal instead, so it stays in the project');
+      if (t.origin === 'daily-mirror' || t.section === 'habits') throw new Error('Only a task of its own can become a goal');
+      if (t.recurrence) throw new Error('This task repeats. Count it toward a goal instead');
+      if (t.status === 'done' || t.status === 'cancelled' || t.status === 'forwarded') throw new Error('Only an open task can become a goal');
+    }
+    const period = 'period' in to ? parsePeriod(to.period) : undefined;
+    if ('period' in to && !period) throw new Error(`Not a period: ${to.period}`);
+    const parent = 'parent' in to && to.parent !== null ? await this.goalWithId(to.parent) : undefined;
+    if (parent) for (let up: Goal | undefined = parent; up; up = up.parentId ? this.index.goal(up.parentId) : undefined) if (up.key === t.key) throw new Error('A goal cannot be a part of itself');
+
+    if ('date' in to) {
+      if (isGoal && !this.goalOrThrow(t.key).nested) { await this.planGoal(t.key, { dates: [to.date] }); return this.goalOrThrow(t.id ?? t.key).id; }
+      if (t.forPeriod) t = await this.updateLine(t, { forPeriod: undefined });
+      const id = await this.ensureId(t.key);
+      await this.schedule(this.index.taskById(id)?.key ?? id, to.date);
+      return id;
+    }
+
+    // From here on the line may leave its note, so it needs an id to be the same goal afterwards.
+    const id = isGoal ? (await this.goalWithId(t.key)).id : t.id ?? this.newGoalId();
+    if (isGoal) t = this.fresh(this.goalOrThrow(id).key);
+    const g = isGoal ? this.goalOrThrow(id) : undefined;
+    const home = isGoal ? this.index.periodOfPath(t.path) : undefined;
+    const year = opts.year ?? (g ? parsePeriod(g.periodKey)!.year : period?.year ?? Number(this.today.slice(0, 4)));
+    const over = g?.nested && g.parentId ? await this.goalWithId(g.parentId) : undefined;
+    // A sub-goal that gets a list of its own still says whose part it is. A habit scores daily goals only.
+    const base: Partial<TaskLine> = { id, scheduled: undefined, time: undefined, goalId: over?.id ?? t.goalId };
+    const off: Partial<TaskLine> = { habitId: undefined };
+    if (g) t = this.fresh(this.goalOrThrow(id).key);
+
+    if ('every' in to) {
+      if (g && !g.nested && g.cadence === to.every && parsePeriod(g.periodKey)!.year === year) return id;
+      await this.relocate(t, { ...base, forPeriod: undefined, ...(to.every === 'day' ? {} : off) }, { period: yearPeriod(year), group: REPEAT_HEADINGS[to.every] });
+    } else if ('list' in to) {
+      if (g && !g.nested && g.cadence === 'once' && home?.key === String(year) && sameGroup(g.group, to.list ?? undefined)) { await this.updateLine(t, { forPeriod: undefined }); return id; }
+      await this.relocate(t, { ...base, ...off, forPeriod: undefined }, { period: yearPeriod(year), group: to.list ? groupName(to.list) : undefined });
+    } else if (period) {
+      const whole = period.kind === 'year';
+      if (g?.nested) await this.updateLine(t, { scheduled: undefined, time: undefined, forPeriod: period.key === over?.periodKey ? undefined : period.key });
+      else if (!g) await this.relocate(t, { ...base, ...(period.kind === 'half' ? { forPeriod: period.key } : {}) }, { period });
+      else if (g.cadence !== 'once') await this.relocate(t, { ...base, ...off, forPeriod: whole ? undefined : period.key }, { period: yearPeriod(whole ? period.year : year), group: whole && period.year !== home?.year ? g.group : undefined });
+      else if (whole && period.key !== home?.key) await this.relocate(t, { ...base, forPeriod: undefined }, { period, group: g.group });
+      else await this.updateLine(t, { forPeriod: period.key === home?.key ? undefined : period.key });
+    } else if (parent) {
+      if (g && g.cadence !== 'once') await this.updateLine(t, { goalId: parent.id });
+      else await this.relocate(t, { ...base, goalId: undefined, scheduled: t.scheduled, time: t.scheduled ? t.time : undefined, forPeriod: g && g.periodKey !== parent.periodKey && parsePeriod(g.periodKey)?.kind !== 'year' ? g.periodKey : undefined }, { under: parent });
+    } else if (g?.nested) {
+      await this.relocate(t, { ...base, goalId: undefined, forPeriod: g.periodKey === home!.key ? undefined : g.periodKey }, { period: home! });
+    } else if (g) await this.updateLine(t, { goalId: undefined });
+    return id;
+  }
+
+  /**
+   * Cut a line with everything under it and put it on a goal list, or under a goal, with `patch` applied to the
+   * line itself. Into another note it is written before it is cut, so a failure halfway leaves two, never none.
+   */
+  private async relocate(t: Task, patch: Partial<TaskLine>, dest: { period: Period; group?: string } | { under: Goal }): Promise<void> {
+    const under = 'under' in dest ? this.fresh(dest.under.key) : undefined;
+    const path = under ? under.path : await this.ensurePeriodicNote((dest as { period: Period }).period);
+    const take = (lines: string[]): { start: number; end: number; block: string[] } => {
+      const r = this.subtreeRange(lines, t);
+      const old = parseTaskLine(lines[r.start]!)!;
+      const indent = under ? under.raw.indent + (this.settings.indentUnit || '\t') : '';
+      const head: TaskLine = { ...old, ...patch, raw: { ...old.raw, indent, eol: '' } };
+      delete head.mirrorLink; delete head.movedFrom;
+      for (const [k, v] of Object.entries(patch)) if (v === undefined) delete (head as unknown as Record<string, unknown>)[k];
+      const rest = lines.slice(r.start + 1, r.end).map((l) => (l.trim() === '' ? l : l.replace(/^[ \t]*/, (m) => indent + m.slice(old.raw.indent.length))));
+      return { ...r, block: [serialiseTaskLine(head, { force: true }), ...rest] };
+    };
+    const put = (lines: string[], block: string[]): void => {
+      if (under) lines.splice(this.subtreeRange(lines, under).end, 0, ...block);
+      else this.insertGoals(lines, (dest as { group?: string }).group, block, false);
+    };
+    if (path === t.path) {
+      await this.editFile(path, (lines) => { const { start, end, block } = take(lines); lines.splice(start, end - start); put(lines, block); return true; });
+      return;
+    }
+    const { block } = take(parseDocument(await this.d.vault.read(t.path)).lines.slice());
+    await this.editFile(path, (lines) => { put(lines, block); return true; });
+    await this.editFile(t.path, (lines) => {
+      const { start, end } = this.subtreeRange(lines, t);
+      const past = t.origin === 'daily' && t.noteDate !== undefined && t.noteDate < this.today;
+      if (!past) { lines.splice(start, end - start); return true; }
+      // A day gone by keeps the line as the record that it moved on. The id went with the goal.
+      const { id: _id, ...old } = withStatus(parseTaskLine(lines[start]!)!, 'forwarded', t.noteDate!);
+      void _id;
+      lines.splice(start, end - start, serialiseTaskLine(old, { force: true }));
+      return true;
+    });
+    if (t.origin === 'daily' && t.section !== 'outside' && t.noteDate !== undefined && t.noteDate >= this.today) await this.editRegion(t.noteDate, (rc) => rc);
   }
 
   /**

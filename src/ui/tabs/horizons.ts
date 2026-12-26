@@ -29,8 +29,8 @@ export function renderHorizons(ctx: UiContext, root: HTMLElement, state: Horizon
   const selP = state.selected ? parsePeriod(state.selected) : undefined;
   root.appendChild(crumbBar(ctx, 'horizons', [
     { label: String(state.year), onClick: () => { state.selected = undefined; ctx.refresh(); }, active: !selP },
-    ...(selP && selP.kind !== 'year' && selP.kind !== 'quarter' ? [{ label: `Q${selP.quarter}`, onClick: () => { state.selected = `${selP.year}-Q${selP.quarter}`; ctx.refresh(); } }] : []),
-    ...(selP && selP.kind !== 'year' ? [{ label: selP.kind === 'quarter' ? `Q${selP.quarter}` : selP.label.split(' ')[0]!, active: true }] : []),
+    ...(selP && (selP.kind === 'month' || selP.kind === 'week') ? [{ label: `Q${selP.quarter}`, onClick: () => { state.selected = `${selP.year}-Q${selP.quarter}`; ctx.refresh(); } }] : []),
+    ...(selP && selP.kind !== 'year' ? [{ label: selP.kind === 'quarter' ? `Q${selP.quarter}` : selP.kind === 'half' ? `H${selP.half}` : selP.label.split(' ')[0]!, active: true }] : []),
   ], { homeClick: () => { state.selected = undefined; state.year = thisYear; ctx.refresh(); }, homeTitle: 'Back to this year' }));
   root.appendChild(h('div', { cls: 'helm-day-head' },
     h('div', { cls: 'helm-day-nav' },
@@ -44,7 +44,7 @@ export function renderHorizons(ctx: UiContext, root: HTMLElement, state: Horizon
     h('div', { cls: 'helm-day-actions' },
       notesButton(ctx, selP ? targetForPeriod(selP) : targetForPeriod(yearPeriod(state.year))),
       drawingsButton(ctx, selP ? targetForPeriod(selP) : targetForPeriod(yearPeriod(state.year))),
-      button('', { icon: 'file-down', title: 'Export this horizon as a PDF', onClick: () => openExportReport(ctx, { scope: selP ? (selP.kind === 'week' ? 'week' : selP.kind) : 'year', anchor: selP ? selP.start : `${state.year}-01-01` }) }),
+      button('', { icon: 'file-down', title: 'Export this horizon as a PDF', onClick: () => openExportReport(ctx, { scope: selP && selP.kind !== 'half' ? selP.kind : 'year', anchor: selP ? selP.start : `${state.year}-01-01` }) }),
       button('Open year note', { icon: 'file-text', onClick: () => openPeriodNote(ctx, hz.year.period) }),
     ),
   ));
@@ -185,6 +185,7 @@ export function periodChoices(today: string): { key: string; label: string }[] {
   const out: { key: string; label: string }[] = [];
   for (const year of [y, y + 1]) {
     out.push({ key: String(year), label: `${year} (year)` });
+    for (const n of [1, 2]) out.push({ key: `${year}-H${n}`, label: `  H${n} ${year}` });
     for (let q = 1; q <= 4; q++) out.push({ key: `${year}-Q${q}`, label: `  Q${q} ${year}` });
     for (let m = 1; m <= 12; m++) { const p = periodOf(`${year}-${String(m).padStart(2, '0')}-01`, 'month'); out.push({ key: p.key, label: `    ${p.label}` }); }
   }

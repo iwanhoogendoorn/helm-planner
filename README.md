@@ -74,8 +74,10 @@ that period underneath, with inline add/bind.
 
 ## Goals — the year on a page
 
-The **Goals** tab holds one year: what you do every day, every month, and the
-lists for the year itself (This year, Travel, Buy, or any list you name).
+The **Goals** tab holds one year: what you do every day, week, month, quarter
+or half year, what is for one of those periods only, and the lists for the year
+itself (This year, Travel, Buy, or any list you name). The tabs at the top show
+everything, or one kind of period at a time.
 
 - **Paste a list** with headings and it is sorted for you.
 - **Plan** any goal on one day, several days, or a repeat ("every month on the
@@ -83,9 +85,15 @@ lists for the year itself (This year, Travel, Buy, or any list you name).
 - **Every day** goals are scored by a habit: link one you have, or make one.
 - **Every month** goals count up to their number ("2 x songs"). The + counts
   one done today; ticking a planned task counts too.
+  Weekly, quarterly and half-yearly goals work the same way.
+- **Move** a goal, or a loose task, to a week, month, quarter, half year or
+  year, to a list that repeats, or under another goal. When a period is over,
+  one button carries what is still open to the current one.
+- **Sub-goals and tasks** go under any goal, as deep as you like. Give one a
+  day and it shows up on that day.
 - The table at the top shows all twelve months. Click one to see it.
 
-Right-click any task to count it toward a goal. It all lives under `## Goals`
+Right-click any task to count it toward a goal, or to make it one. It all lives under `## Goals`
 in your yearly note.
 
 ## Horizons — goals by year, quarter, month, week
@@ -107,7 +115,7 @@ A project is **bound to a horizon** and can **serve a goal** through two
 frontmatter keys:
 
 ```yaml
-period: 2026-Q3        # 2026 · 2026-Q3 · 2026-08 · 2026-W35 (also "Q3 2026", "Aug 2026")
+period: 2026-Q3        # 2026 · 2026-H2 · 2026-Q3 · 2026-08 · 2026-W35 (also "Q3 2026", "Aug 2026")
 goal: gol-book26       # the goal's 🆔, or its text
 ```
 

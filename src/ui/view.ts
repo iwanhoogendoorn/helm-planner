@@ -9,7 +9,7 @@ import { renderCalendar, type CalendarState } from './tabs/calendar';
 import { renderProjects, type ProjectsState } from './tabs/projects';
 import { renderInbox, type InboxState } from './tabs/inbox';
 import { renderReview, type ReviewState } from './tabs/review';
-import { renderGoals, defaultGoalsState, type GoalsState } from './tabs/goals';
+import { renderGoals, defaultGoalsState, goalsAt, type GoalsState } from './tabs/goals';
 import { renderHorizons, type HorizonsState } from './tabs/horizons';
 import { renderDashboard, type DashboardState, defaultDashboardState } from './tabs/dashboard';
 import { renderHabits, type HabitsState, defaultHabitsState } from './tabs/habits';
@@ -131,7 +131,7 @@ export class HelmView extends ItemView {
     if (tab === 'today' && opts.date) this.todayState.date = opts.date;
     if (tab === 'week') { if (opts.date) this.weekState.anchor = opts.date; if (opts.scope) this.weekState.scope = opts.scope; }
     if (tab === 'projects') this.projectsState.projectId = opts.projectId;
-    if (tab === 'goals' && opts.periodKey) { const y = Number(opts.periodKey.slice(0, 4)); if (y) { this.goalsState.year = y; this.goalsState.month = undefined; } }
+    if (tab === 'goals' && opts.periodKey) { const y = Number(opts.periodKey.slice(0, 4)); if (y) { this.goalsState.year = y; this.goalsState.month = undefined; } this.goalsState = { ...this.goalsState, ...goalsAt(opts.periodKey) }; }
     if (tab === 'horizons' && opts.periodKey) { this.horizonsState.selected = opts.periodKey; const y = Number(opts.periodKey.slice(0, 4)); if (y) this.horizonsState.year = y; }
     this.render();
     this.app.workspace.requestSaveLayout();

@@ -297,7 +297,7 @@ function projectsSection(ctx: UiContext, hp: HorizonPeriod, today: IsoDate, stat
   );
 }
 
-export function scopeOfPeriodKind(kind: Period['kind']): CalendarScope { return kind; }
+export function scopeOfPeriodKind(kind: Period['kind']): CalendarScope { return kind === 'half' ? 'year' : kind; }
 export type { Task };
 export { weekPeriod, yearPeriod };
 

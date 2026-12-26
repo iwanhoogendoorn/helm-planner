@@ -185,7 +185,7 @@ export function computeStats(snap: Snapshot, f: StatsFilter, today: IsoDate, set
     for (const d of st.days) { if (d.date < f.from || d.date > f.to) continue; if (d.state === 'off' || d.state === 'future') continue; scheduled++; if (d.state === 'done') done++; }
     return { habit, rate: scheduled ? done / scheduled : 0, streak: st.streak, scheduled, done };
   });
-  const goals = [...snap.goals.values()].filter((g) => !period || g.periodKey === period.key || (parsePeriod(g.periodKey) && periodContains(period, parsePeriod(g.periodKey)!.start))).map((goal) => { const gp = goalProgress(snap, goal, today, settings); return { goal, progress: gp.progress, projects: gp.projects.length }; });
+  const goals = [...snap.goals.values()].filter((g) => !g.inside).filter((g) => !period || g.periodKey === period.key || (parsePeriod(g.periodKey) && periodContains(period, parsePeriod(g.periodKey)!.start))).map((goal) => { const gp = goalProgress(snap, goal, today, settings); return { goal, progress: gp.progress, projects: gp.projects.length }; });
 
   // Done-streak: consecutive days (ending today) with at least one completion.
   const doneDays = new Set(all.map(doneDate).filter((d): d is IsoDate => d !== undefined));

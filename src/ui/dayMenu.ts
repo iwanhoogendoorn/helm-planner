@@ -34,7 +34,8 @@ export function periodMenu(ctx: UiContext, p: Period, ev: MouseEvent): void {
   const menu = new Menu();
   menu.addItem((i) => i.setTitle(`New task in ${p.label} (${humanDate(date, today)})…`).setIcon('plus').onClick(() => openCapture(ctx, { date })));
   menu.addSeparator();
-  menu.addItem((i) => i.setTitle(`Open ${p.kind}`).setIcon('calendar').onClick(() => ctx.navigate('week', { date: p.start, scope: p.kind })));
+  const scope = p.kind;
+  if (scope !== 'half') menu.addItem((i) => i.setTitle(`Open ${scope}`).setIcon('calendar').onClick(() => ctx.navigate('week', { date: p.start, scope })));
   menu.addItem((i) => i.setTitle('Open note').setIcon('file-text').onClick(() => void ctx.run('Open note', async () => { const path = await ctx.mutations.ensurePeriodicNote(p); await ctx.openFile(path); })));
   menu.showAtMouseEvent(ev);
 }

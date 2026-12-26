@@ -25,7 +25,7 @@ import { review, reviewChecklist } from '../data/planner';
 import { computeStats, filterOptions, STATS_SOURCES, type DashboardStats, type StatsFilter, type StatsSource } from '../data/stats';
 import { parseQuery, search, startingPoints } from '../data/search';
 import { parseCapture } from '../core/nlp';
-import { parseGoalList } from '../core/goals';
+import { GOAL_REPEATS, parseGoalList, type GoalRepeat } from '../core/goals';
 import { defaultGoalYear, goalBoard, goalsInPlay, rollUpGoals } from '../data/goalBoard';
 import { captureDestination, captureFields } from '../data/capture';
 import { addLinkToText, linksIn, normaliseLink } from '../core/links';
@@ -238,7 +238,7 @@ async function route(parts: string[], method: string, req: ApiRequest, d: Ctx): 
 
   if (head === 'periods' && ref !== undefined) {
     const period = parsePeriod(ref);
-    if (!period) return bad(`Not a period: ${ref} (try 2026, 2026-Q3, 2026-09 or 2026-W37)`);
+    if (!period) return bad(`Not a period: ${ref} (try 2026, 2026-H2, 2026-Q3, 2026-09 or 2026-W37)`);
     if (sub === undefined && method === 'GET') return ok(horizonPeriodJson(horizonPeriod(d.index.snapshot, period, d.today(), d.settings(), d.health), d));
     if (sub === 'note' && method === 'POST') { const path = await d.mutations.ensurePeriodicNote(period); return ok({ path, period: periodJson(period, d), written: d.written() }); }
     if (sub === 'attachments' || sub === 'notes' || sub === 'drawings') return attachmentRoutes({ kind: 'period', key: period.key, title: period.key }, sub, sub2, method, body, req.query, d);
@@ -266,6 +266,7 @@ async function route(parts: string[], method: string, req: ApiRequest, d: Ctx): 
       const r = await d.mutations.importGoals(period.key, text);
       return made({ ...r, board: boardJson(period.year, d), written: d.written() });
     }
+    if (ref !== undefined && (sub === 'move' || sub === 'steps') && method === 'POST') return goalPlaceAction(ref, sub, body, d);
     if (ref !== undefined && (sub === 'plan' || sub === 'log' || sub === 'habit') && method === 'POST') return goalAction(ref, sub, body, d);
     if (method === 'GET' && ref === undefined) {
       const key = req.query['period'];
@@ -275,7 +276,7 @@ async function route(parts: string[], method: string, req: ApiRequest, d: Ctx): 
     if (method === 'POST' && ref === undefined) {
       const periodKey = str(body['periodKey']) ?? str(body['period']);
       const text = str(body['text']);
-      if (!periodKey || !parsePeriod(periodKey)) return bad('periodKey must be a period like 2026, 2026-Q3, 2026-09 or 2026-W37');
+      if (!periodKey || !parsePeriod(periodKey)) return bad('periodKey must be a period like 2026, 2026-H2, 2026-Q3, 2026-09 or 2026-W37');
       if (!text) return bad('A goal needs text');
       const id = await d.mutations.addGoal(parsePeriod(periodKey)!.key, text, str(body['group']));
       const g = findGoal(id, d);
@@ -543,6 +544,46 @@ function statsRoute(q: Record<string, string>, d: Ctx): ApiResponse {
 
 function boardJson(year: number, d: Ctx): Record<string, unknown> {
   return goalBoardJson(goalBoard(d.index.snapshot, year, d.today(), d.settings()), d);
+}
+
+/** `POST /goals/:id/move | steps` (1.69.0): the reference of `move` may be a loose task, which becomes a goal. */
+async function goalPlaceAction(ref: string, action: 'move' | 'steps', body: Record<string, unknown>, d: Ctx): Promise<ApiResponse> {
+  const g = findGoal(ref, d);
+  const key = g?.key ?? (action === 'move' ? d.index.taskById(ref)?.key ?? d.index.task(ref)?.key : undefined);
+  if (key === undefined) return missing(`No goal ${ref}`);
+  if (has(body, 'date') && body['date'] !== null && !day(body['date'])) return bad('date must be a date like 2027-01-10');
+  const date = day(body['date']);
+  const rawPeriod = str(body['periodKey']);
+  const period = rawPeriod ? parsePeriod(rawPeriod) : undefined;
+  if (has(body, 'periodKey') && body['periodKey'] !== null && !period) return bad('periodKey must be a period like 2027, 2027-H1, 2027-Q3, 2027-09 or 2027-W37');
+  const year = num(body['year']);
+  if (has(body, 'year') && (year === undefined || !Number.isInteger(year) || year < 1970 || year > 2200)) return bad('year must be a four-digit year');
+  const extra: Record<string, unknown> = {};
+  try {
+    if (action === 'steps') {
+      const text = str(body['text']);
+      if (!text) return bad('A sub-goal needs text');
+      extra['id'] = await d.mutations.addGoalStep(key, text, { ...(date ? { date } : {}), ...(period ? { period: period.key } : {}) });
+    } else {
+      const every = str(body['every']);
+      const asked = ['every', 'periodKey', 'list', 'parentId', 'date'].filter((k) => has(body, k));
+      if (asked.length !== 1) return bad('Send one of every, periodKey, list, parentId or date');
+      if (asked[0] === 'every' && !GOAL_REPEATS.includes(every as GoalRepeat)) return bad(`every must be one of ${GOAL_REPEATS.join(', ')}`);
+      if (asked[0] === 'list' && body['list'] !== null && !str(body['list'])) return bad('list must be the name of a list, or null for the year’s own');
+      if (asked[0] === 'parentId' && body['parentId'] !== null && !(str(body['parentId']) && findGoal(str(body['parentId'])!, d))) return missing(`No goal ${String(body['parentId'])}`);
+      if (asked[0] === 'periodKey' && !period) return bad('periodKey must be a period like 2027, 2027-H1, 2027-Q3, 2027-09 or 2027-W37');
+      if (asked[0] === 'date' && !date) return bad('date must be a date like 2027-01-10');
+      extra['id'] = await d.mutations.moveGoal(key,
+        asked[0] === 'every' ? { every: every as GoalRepeat } : asked[0] === 'periodKey' ? { period: period!.key } : asked[0] === 'date' ? { date: date! }
+          : asked[0] === 'list' ? { list: str(body['list']) ?? null } : { parent: body['parentId'] === null ? null : findGoal(str(body['parentId'])!, d)!.key },
+        year !== undefined ? { year } : {});
+    }
+  } catch (e) {
+    return bad(e instanceof Error ? e.message : String(e));
+  }
+  // The board the caller is looking at: the year it names, else the goal's own.
+  const at = findGoal(String(extra['id']), d) ?? g;
+  return ok({ ...extra, board: boardJson(year ?? (at ? Number(at.periodKey.slice(0, 4)) : defaultGoalYear(d.index.snapshot, d.today())), d), written: d.written() });
 }
 
 /** `POST /goals/:id/plan | log | habit`: each answers with the year's board as it is afterwards. */

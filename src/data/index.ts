@@ -4,7 +4,7 @@
  */
 import type { DrawingTarget } from '../core/types';
 import type { DailyNoteInfo, Diagnostic, Goal, Habit, HabitCompletion, HabitItemCompletion, HelmSettings, IsoDate, Project, Snapshot, Task, TaskOrigin } from '../core/types';
-import { DEFAULT_PERIOD_FORMATS, formatPeriod, parsePeriodFromPath, type Period, type PeriodKind } from '../core/periods';
+import { DEFAULT_PERIOD_FORMATS, formatPeriod, parsePeriod, parsePeriodFromPath, yearPeriod, type Period, type PeriodKind } from '../core/periods';
 import { sectionRange } from '../core/document';
 import { parseDocument } from '../core/document';
 import { isProjectNote, parseProject } from '../core/project';
@@ -139,6 +139,7 @@ export class HelmIndex {
   }
 
   periodicPath(p: Period): string {
+    if (p.kind === 'half') return this.periodicPath(yearPeriod(p.year));   // no note of its own: the year's
     const c = this.periodicConfig(p.kind);
     return `${c.folder ? c.folder + '/' : ''}${formatPeriod(p, c.format)}.md`;
   }
@@ -320,11 +321,16 @@ export class HelmIndex {
       if (heading) {
         const { start, end } = sectionRange(doc, heading);
         const lists = period.kind === 'year' ? doc.headings.filter((h) => h.line > heading.line && h.line < end) : [];
+        const above = new Map<number, Task>();
         for (const dt of doc.tasks) {
-          if (dt.line < start || dt.line >= end || dt.depth > 0) continue;
+          if (dt.line < start || dt.line >= end) continue;
+          const parent = dt.parentLine !== undefined ? above.get(dt.parentLine) : undefined;
+          if (dt.depth > 0 && !parent) continue;
           const key = dt.task.id ?? derived(dt.task.text);
-          const list = lists.filter((h) => h.line < dt.line).pop();
-          entry.tasks.push({ ...dt.task, key, path, line: dt.line, depth: 0, childKeys: [], origin: 'goal', periodKey: period.key, ...(list ? { goalHeading: list.text.trim() } : {}) });
+          const list = parent ? undefined : lists.filter((h) => h.line < dt.line).pop();
+          const t: Task = { ...dt.task, key, path, line: dt.line, depth: dt.depth, childKeys: [], origin: 'goal', periodKey: dt.task.forPeriod ?? parent?.periodKey ?? period.key, ...(parent ? { parentKey: parent.key } : {}), ...(list ? { goalHeading: list.text.trim() } : {}) };
+          above.set(dt.line, t);
+          entry.tasks.push(t);
         }
       }
       return entry;
@@ -468,9 +474,20 @@ export class HelmIndex {
     const sortedByFolderDepth = [...projects.values()].filter((p) => p.folderNote).sort((a, b) => b.folder.length - a.folder.length);
     // Goals ↔ projects.
     const goalByText = new Map<string, Goal>();
-    for (const g of goals.values()) goalByText.set(g.text.trim().toLowerCase(), g);
+    for (const g of goals.values()) { const k = g.text.trim().toLowerCase(); if (!g.nested || !goalByText.has(k)) goalByText.set(k, g); }
     const goalById = new Map<string, Goal>();
     for (const g of goals.values()) goalById.set(g.id, g);
+    // A goal is part of the one it is nested under, else of the one its own `[goal:: …]` names.
+    for (const g of goals.values()) {
+      const t = tasks.get(g.key)!;
+      const over = t.parentKey ? goals.get(t.parentKey) : t.goalId ? goalById.get(t.goalId) : undefined;
+      if (!over || over === g) continue;
+      let up: Goal | undefined = over;
+      while (up && up !== g) up = up.parentId ? goalById.get(up.parentId) : undefined;
+      if (up === g) continue;                                  // two goals naming each other
+      g.parentId = over.id;
+      if (t.parentKey) { g.nested = true; if (g.periodKey === over.periodKey) g.inside = true; }
+    }
     for (const p of projects.values()) {
       if (!p.goalRef) continue;
       const g = goalById.get(p.goalRef) ?? goalByText.get(p.goalRef.trim().toLowerCase());
@@ -818,7 +835,8 @@ export class HelmIndex {
   allTasks(): Task[] { return [...this.snapshot.tasks.values()]; }
   allProjects(): Project[] { return [...this.snapshot.projects.values()]; }
   allHabits(): Habit[] { return [...this.snapshot.habits.values()]; }
-  allGoals(): Goal[] { return [...this.snapshot.goals.values()]; }
+  /** Every goal that stands on its own. The parts inside a goal are found through it (`stepsOf`) or by key. */
+  allGoals(): Goal[] { return [...this.snapshot.goals.values()].filter((g) => !g.inside); }
   goal(key: string): Goal | undefined { return this.snapshot.goals.get(key); }
   tasksInFile(path: string): Task[] { return (this.snapshot.tasksByPath.get(path) ?? []).map((k) => this.snapshot.tasks.get(k)!).filter(Boolean); }
   mirrorsOf(sourceKey: string): Task[] { return this.allTasks().filter((t) => t.origin === 'daily-mirror' && t.mirrorOf === sourceKey); }
@@ -850,8 +868,9 @@ function goalOf(t: Task, periodKey: string): Goal {
   const group = groupName(t.goalHeading);
   return {
     id: t.id ?? t.key, key: t.key, text: t.text, periodKey, status: t.status, path: t.path, line: t.line, projectIds: [],
-    cadence: cadenceOf(t.goalHeading), target: goalTarget(t.text), ...(group ? { group } : {}), ...(t.habitId ? { habitId: t.habitId } : {}),
+    cadence: parsePeriod(periodKey)?.kind === 'year' ? cadenceOf(t.goalHeading) : 'once', target: goalTarget(t.text), ...(group ? { group } : {}), ...(t.habitId ? { habitId: t.habitId } : {}),
     ...(t.start ? { start: t.start } : {}), ...(t.due ? { due: t.due } : {}), ...(t.done ? { done: t.done } : {}),
+    ...(t.scheduled ? { scheduled: t.scheduled } : {}),
   };
 }
 

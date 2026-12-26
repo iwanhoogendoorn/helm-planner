@@ -180,7 +180,7 @@ export function taskRow(ctx: UiContext, t: Task, opts: RowOptions = {}): HTMLEle
   if (goal) {
     const c = chip(shortLabel(plainLabel(goalTaskText(goal.text)), 28), 'goal', `Counts toward ${goal.text}`);
     c.prepend(icon('target'));
-    c.addEventListener('click', (ev) => { ev.stopPropagation(); ctx.navigate(/^\d{4}$/.test(goal.periodKey) ? 'goals' : 'horizons', { periodKey: goal.periodKey }); });
+    c.addEventListener('click', (ev) => { ev.stopPropagation(); ctx.navigate('goals', { periodKey: goal.periodKey }); });
     meta.appendChild(c);
   }
   if (t.effortMinutes !== undefined) meta.appendChild(chip(minutesToHuman(t.effortMinutes), 'effort'));

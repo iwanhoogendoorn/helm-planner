@@ -68,6 +68,8 @@ export interface TaskLine {
   goalId?: string;
   /** `[habit:: hab-…]` — on a daily goal: the habit that keeps its score. */
   habitId?: string;
+  /** `[for:: 2027-Q3]` — on a goal: the period it is planned for, when that is not the note it is written in. */
+  forPeriod?: string;
   unknown: UnknownToken[];
   raw: { indent: string; bullet: string; eol: string; line: string };
 }
@@ -97,20 +99,21 @@ export interface Task extends TaskLine {
   part?: 'morning' | 'afternoon' | 'evening' | 'anytime';
   /** For a mirror line: the key of the source task if resolved. */
   mirrorOf?: string;
-  /** For a goal line: the period key of the periodic note it lives in. */
+  /** For a goal line: the period it is for (`[for:: …]`, else the periodic note it lives in). */
   periodKey?: string;
   /** For a goal line in a yearly note: the sub-heading it sits under, as written. */
   goalHeading?: string;
 }
 
-/** How often a goal counts: every day (through a habit), a number of times every month, or once in the period. */
-export type GoalCadence = 'day' | 'month' | 'once';
+/** How often a goal counts: every day (through a habit), a number of times every week to half year, or once. */
+export type GoalCadence = 'day' | 'week' | 'month' | 'quarter' | 'half' | 'once';
 
-/** A goal is a checkbox line under the Goals heading of a yearly, quarterly or monthly note. */
+/** A goal is a checkbox line under the Goals heading of a periodic note; one nested under another is its sub-goal. */
 export interface Goal {
   id: string; // 🆔 gol-… or the task's derived key
   key: string; // task key in the snapshot
   text: string;
+  /** The period it is for. */
   periodKey: string;
   status: TaskStatus;
   path: string;
@@ -119,7 +122,15 @@ export interface Goal {
   cadence: GoalCadence;
   /** The list it is on in a yearly note (`Every month`, `Travel`); undefined for the period's own list. */
   group?: string;
-  /** How many times it asks for: per month for a monthly goal, in total for the others. */
+  /** The goal this is a part of: the line it is nested under, or the one its `[goal:: …]` names. */
+  parentId?: string;
+  /** Nested under its parent in the note. */
+  nested?: boolean;
+  /** Nested and for the same period as its parent: it is shown there, and never as a goal of its own. */
+  inside?: boolean;
+  /** A sub-goal's day (`⏳`). */
+  scheduled?: IsoDate;
+  /** How many times it asks for: per week, month… for one that repeats, in total for the others. */
   target: number;
   habitId?: string;
   /** Not before / by. */

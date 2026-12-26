@@ -1,19 +1,23 @@
 /**
- * Horizons: year → quarter → month. A period is a string key —
- * `2026`, `2026-Q3`, `2026-08` — with a first and last day.
+ * Horizons: year → half → quarter → month → week. A period is a string key —
+ * `2026`, `2026-H2`, `2026-Q3`, `2026-08`, `2026-W35` — with a first and last day.
  */
 import type { IsoDate } from './types';
 import { MONTH_NAMES, MONTH_SHORT, addDays, daysInMonth, isIsoDate, isoWeek, startOfWeek } from './dates';
 
+/** The periods that have a note of their own. */
 export type PeriodKind = 'year' | 'quarter' | 'month' | 'week';
+/** Every period a goal can be for. A half year has no note: its goals live in the year's. */
+export type AnyPeriodKind = PeriodKind | 'half';
 
 export interface Period {
-  kind: PeriodKind;
+  kind: AnyPeriodKind;
   key: string;
   start: IsoDate;
   end: IsoDate;
   label: string;
   year: number;
+  half?: number;
   quarter?: number;
   month?: number;
   week?: number;
@@ -40,6 +44,10 @@ export function yearPeriod(year: number): Period {
   return { kind: 'year', key: String(year), start: `${year}-01-01`, end: `${year}-12-31`, label: String(year), year };
 }
 
+export function halfPeriod(year: number, n: number): Period {
+  return { kind: 'half', key: `${year}-H${n}`, start: n === 1 ? `${year}-01-01` : `${year}-07-01`, end: n === 1 ? `${year}-06-30` : `${year}-12-31`, label: `H${n} ${year}`, year, half: n };
+}
+
 export function quarterPeriod(year: number, q: number): Period {
   const m0 = (q - 1) * 3 + 1;
   const m2 = m0 + 2;
@@ -50,7 +58,7 @@ export function monthPeriod(year: number, m: number): Period {
   return { kind: 'month', key: `${year}-${p2(m)}`, start: `${year}-${p2(m)}-01`, end: `${year}-${p2(m)}-${p2(daysInMonth(year, m))}`, label: `${MONTH_NAMES[m - 1]} ${year}`, year, quarter: Math.floor((m - 1) / 3) + 1, month: m };
 }
 
-/** Accepts 2026 · 2026-Q3 · Q3 2026 · 2026Q3 · 2026-08 · 2026/08 · Aug 2026 · August 2026 · 08-2026. */
+/** Accepts 2026 · 2026-H2 · 2026-Q3 · Q3 2026 · 2026Q3 · 2026-08 · 2026/08 · Aug 2026 · August 2026 · 08-2026. */
 export function parsePeriod(raw: string | undefined): Period | undefined {
   if (!raw) return undefined;
   const s = raw.trim().replace(/^\[\[|\]\]$/g, '').split('|')[0]!.trim();
@@ -60,6 +68,8 @@ export function parsePeriod(raw: string | undefined): Period | undefined {
   if (m && Number(m[2]) >= 1 && Number(m[2]) <= 53) return weekPeriod(Number(m[1]), Number(m[2]));
   m = /^(\d{4})[-\s/]?Q([1-4])$/i.exec(s) ?? (() => { const r = /^Q([1-4])[-\s/]?(\d{4})$/i.exec(s); return r ? [r[0], r[2], r[1]] as unknown as RegExpExecArray : null; })();
   if (m) return quarterPeriod(Number(m[1]), Number(m[2]));
+  m = /^(\d{4})[-\s/]?H([12])$/i.exec(s) ?? (() => { const r = /^H([12])[-\s/]?(\d{4})$/i.exec(s); return r ? [r[0], r[2], r[1]] as unknown as RegExpExecArray : null; })();
+  if (m) return halfPeriod(Number(m[1]), Number(m[2]));
   m = /^(\d{4})[-/](\d{1,2})$/.exec(s);
   if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) return monthPeriod(Number(m[1]), Number(m[2]));
   m = /^(\d{1,2})[-/](\d{4})$/.exec(s);
@@ -74,11 +84,12 @@ export function parsePeriod(raw: string | undefined): Period | undefined {
   return undefined;
 }
 
-export function periodOf(date: IsoDate, kind: PeriodKind): Period {
+export function periodOf(date: IsoDate, kind: AnyPeriodKind): Period {
   const y = Number(date.slice(0, 4));
   const mo = Number(date.slice(5, 7));
   if (kind === 'week') { const w = isoWeek(date); return weekPeriod(w.year, w.week); }
   if (kind === 'year') return yearPeriod(y);
+  if (kind === 'half') return halfPeriod(y, mo <= 6 ? 1 : 2);
   if (kind === 'quarter') return quarterPeriod(y, Math.floor((mo - 1) / 3) + 1);
   return monthPeriod(y, mo);
 }
@@ -106,6 +117,22 @@ export function weeksWithin(outer: Period): Period[] {
   return out;
 }
 
+/** Every period of one kind in a year, in order. Weeks are the ISO weeks numbered in that year. */
+export function periodsIn(year: number, kind: AnyPeriodKind): Period[] {
+  if (kind === 'year') return [yearPeriod(year)];
+  if (kind === 'half') return [halfPeriod(year, 1), halfPeriod(year, 2)];
+  if (kind === 'quarter') return [1, 2, 3, 4].map((q) => quarterPeriod(year, q));
+  if (kind === 'month') return Array.from({ length: 12 }, (_, i) => monthPeriod(year, i + 1));
+  return weeksWithin(yearPeriod(year));
+}
+
+/** The period of the same kind `n` further on. */
+export function shiftPeriod(p: Period, n: number): Period {
+  let out = p;
+  for (let i = 0; i < Math.abs(n); i++) out = periodOf(n < 0 ? addDays(out.start, -1) : addDays(out.end, 1), p.kind);
+  return out;
+}
+
 export const PERIOD_KINDS: PeriodKind[] = ['year', 'quarter', 'month', 'week'];
 
 export function periodsOfYear(year: number): { year: Period; quarters: Period[]; months: Period[] } {
@@ -116,10 +143,10 @@ export function periodsOfYear(year: number): { year: Period; quarters: Period[];
   };
 }
 
-/** Rank for sorting: year < quarter < month, then chronological. */
+/** Rank for sorting: year < half < quarter < month, then chronological. */
 export function comparePeriods(a: Period, b: Period): number {
   if (a.start !== b.start) return a.start < b.start ? -1 : 1;
-  const k = { year: 0, quarter: 1, month: 2, week: 3 };
+  const k = { year: 0, half: 1, quarter: 2, month: 3, week: 4 };
   return k[a.kind] - k[b.kind];
 }
 

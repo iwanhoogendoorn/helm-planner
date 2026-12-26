@@ -25,7 +25,7 @@ import type { ExternalCalendars } from '../data/external';
 import { goalMinutes, goalTaskText } from '../core/goals';
 import { yearPeriod } from '../core/periods';
 import { goalTaskDate, timesOf } from '../data/goals';
-import type { GoalBoard } from '../data/goalBoard';
+import type { GoalBoard, GoalRow } from '../data/goalBoard';
 
 export interface ApiDeps {
   index: HelmIndex;
@@ -294,6 +294,8 @@ export function goalJson(g: Goal, c: Ctx, hg?: HorizonGoal): Record<string, unkn
     projectIds: g.projectIds, progress: p.progress, taskTotal: p.taskTotal, taskDone: p.taskDone,
     // Since 1.68.0: how often it counts, the list it is on, how many it asks for.
     cadence: g.cadence, group: g.group ?? null, target: g.target, habitId: g.habitId ?? null, start: g.start ?? null, due: g.due ?? null, done: g.done ?? null,
+    // Since 1.69.0: the goal it is a part of, and a sub-goal's day.
+    parentId: g.parentId ?? null, nested: g.nested ?? false, date: g.scheduled ?? null,
   };
 }
 
@@ -301,25 +303,28 @@ export function goalJson(g: Goal, c: Ctx, hg?: HorizonGoal): Record<string, unkn
 export function goalBoardJson(b: GoalBoard, c: Ctx): Record<string, unknown> {
   const task = (t: Task): Record<string, unknown> => ({ ref: refOf(t), text: t.text, status: t.status, date: goalTaskDate(t) ?? null, time: t.time?.start ?? null, times: timesOf(t), recurrence: t.recurrence?.raw ?? null });
   const habit = (h: Habit | undefined): Record<string, unknown> | null => (h ? { id: h.id, title: h.title, icon: h.icon ?? null, parts: h.parts ?? [] } : null);
+  const row = (r: GoalRow): Record<string, unknown> => ({
+    ...goalJson(r.goal, c, { goal: r.goal, projects: r.projects, progress: r.progress, taskTotal: r.target, taskDone: r.done }),
+    name: goalTaskText(r.goal.text), minutes: goalMinutes(r.goal.text) ?? null, state: r.state, doneCount: r.done, targetCount: r.target, months: r.months,
+    tasks: r.tasks.map(task), next: r.next ? refOf(r.next) : null,
+    projects: r.projects.map((p) => ({ id: p.project.id, title: p.project.title, done: p.done, total: p.total })),
+    habit: habit(r.habit), suggestedHabit: habit(r.suggestion), streak: r.streak, todayState: r.today,
+    cells: r.cells, parentName: r.parent ? goalTaskText(r.parent.text) : null, steps: r.steps.map(row),
+  });
+  const list = (l: GoalBoard['lists'][number]): Record<string, unknown> => ({ key: l.key, title: l.title, cadence: l.cadence, goals: l.rows.map(row) });
+  // Weekly, quarterly and half-yearly lists came with 1.69.0. They go beside `lists`, which an older app reads whole.
+  const isNew = (l: GoalBoard['lists'][number]): boolean => l.cadence === 'week' || l.cadence === 'quarter' || l.cadence === 'half';
   return {
     year: b.year, today: c.today(), focusMonth: b.focusMonth, startsIn: b.startsIn ?? null, elapsed: b.elapsed, totals: b.totals, months: b.months,
     notePath: c.index.hasFile(c.index.periodicPath(yearPeriod(b.year))) ? c.index.periodicPath(yearPeriod(b.year)) : null,
-    lists: b.lists.map((l) => ({
-      key: l.key, title: l.title, cadence: l.cadence,
-      goals: l.rows.map((r) => ({
-        ...goalJson(r.goal, c, { goal: r.goal, projects: r.projects, progress: r.progress, taskTotal: r.target, taskDone: r.done }),
-        name: goalTaskText(r.goal.text), minutes: goalMinutes(r.goal.text) ?? null, state: r.state, doneCount: r.done, targetCount: r.target, months: r.months,
-        tasks: r.tasks.map(task), next: r.next ? refOf(r.next) : null,
-        projects: r.projects.map((p) => ({ id: p.project.id, title: p.project.title, done: p.done, total: p.total })),
-        habit: habit(r.habit), suggestedHabit: habit(r.suggestion), streak: r.streak, todayState: r.today,
-      })),
-    })),
+    lists: b.lists.filter((l) => !isNew(l)).map(list), repeats: b.lists.filter(isNew).map(list),
+    placed: b.placed.map((p) => ({ period: periodJson(p.period, c), goals: p.rows.map(row) })),
   };
 }
 
 export function periodJson(p: Period, c: Ctx): Record<string, unknown> {
   const path = c.index.periodicPath(p);
-  return { key: p.key, kind: p.kind, label: p.label, from: p.start, to: p.end, year: p.year, ...(p.quarter !== undefined ? { quarter: p.quarter } : {}), ...(p.month !== undefined ? { month: p.month } : {}), ...(p.week !== undefined ? { week: p.week } : {}), notePath: c.index.hasFile(path) ? path : null };
+  return { key: p.key, kind: p.kind, label: p.label, from: p.start, to: p.end, year: p.year, ...(p.half !== undefined ? { half: p.half } : {}), ...(p.quarter !== undefined ? { quarter: p.quarter } : {}), ...(p.month !== undefined ? { month: p.month } : {}), ...(p.week !== undefined ? { week: p.week } : {}), notePath: c.index.hasFile(path) ? path : null };
 }
 
 export function horizonPeriodJson(hp: HorizonPeriod, c: Ctx): Record<string, unknown> {

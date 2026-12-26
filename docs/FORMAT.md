@@ -34,13 +34,14 @@ followed by `[x]` is a task line.
 | `[moved from:: YYYY-MM-DD HH:MM - HH:MM]` | one turn of a repeating task moved on its own: the day (and time) it stands for in the series (Helm extension, a Dataview-style inline field) |
 | `[goal:: gol-xxxxxx]` | this task counts toward that goal (Helm extension, inline field; carried to the next turn of a repeating task) |
 | `[habit:: hab-xxxxxx]` | on a daily goal: the habit that keeps its score (Helm extension, inline field) |
+| `[for:: 2027-Q3]` | on a goal: the period it is for, when that is not the note's own (Helm extension, inline field) |
 
 A leading `HH:MM` or `HH:MM - HH:MM:` in the text is a **time block**.
 
 Text is everything before the first *usable* symbol (a symbol whose value
 parses). Anything unrecognised after that is kept verbatim and re-emitted.
 Untouched lines round-trip byte for byte. Lines Helm rewrites use the
-canonical order: text · `[moved from:: …]` · `[goal:: …]` · `[habit:: …]` · 🆔 · ➕ · 🛫 · ⏳ · 📅 · priority · 🔁 · ⛔ · 🔗 · ⏱️ ·
+canonical order: text · `[moved from:: …]` · `[goal:: …]` · `[habit:: …]` · `[for:: …]` · 🆔 · ➕ · 🛫 · ⏳ · 📅 · priority · 🔁 · ⛔ · 🔗 · ⏱️ ·
 unknown tokens · ✅/❌.
 
 **Moving one turn of a repeating task** never moves the series. When an open
@@ -233,16 +234,17 @@ done makes the day (streaks and targets count the day once).
 
 ## 5. Horizons: goals and periods
 
-**Periods** are keys: `2026` (year), `2026-Q3` (quarter), `2026-08` (month), `2026-W35` (ISO week).
+**Periods** are keys: `2026` (year), `2026-H2` (half year), `2026-Q3` (quarter), `2026-08` (month), `2026-W35` (ISO week).
 Read leniently (`Q3 2026`, `Aug 2026`, `08-2026`), always written in that
 canonical form.
 
 **Periodic notes** are located via the Periodic Notes plugin (yearly /
 quarterly / monthly / weekly folder + moment format; defaults `YYYY`,
 `YYYY-[Q]Q`, `YYYY-MM`, `gggg-[W]ww`) or the plugin settings. A week belongs
-to the month, quarter and year its Thursday falls in (ISO). A note's period is parsed from its path.
+to the month, quarter and year its Thursday falls in (ISO). A half year has no
+note of its own: its goals live in the yearly note. A note's period is parsed from its path.
 
-**Goals** are depth-0 task lines under the goals heading (`## Goals` by
+**Goals** are task lines under the goals heading (`## Goals` by
 default; `Objectives` / `OKRs` also recognised) of a periodic note:
 
 ```markdown
@@ -266,16 +268,34 @@ else in a periodic note is ignored by Helm.
 - [ ] London 🆔 gol-dddddd
 ```
 
-`Every day` (also `Day`, `Daily`) and `Every month` (`Month`, `Monthly`) set
-how often a goal counts; `This year` (`Year`, `Yearly`) and lines under no
+`Every day` (also `Day`, `Daily`), `Every week` (`Week`, `Weekly`), `Every month`
+(`Month`, `Monthly`), `Every quarter` and `Every half year` set how often a goal
+counts; `This year` (`Year`, `Yearly`) and lines under no
 sub-heading are goals for the year; any other sub-heading is a list of its own.
 `🛫` and `📅` on a goal are its start and target date.
 
 - A **daily** goal is scored by its `[habit:: …]`: days done of days due.
-- A **monthly** goal counts its done tasks per month against the `N x` in its
+- A **weekly, monthly, quarterly or half-yearly** goal counts its done tasks per
+  period against the `N x` in its
   text (1 without one). `Text ×3` on a task counts for three.
 - A goal **for the year** is done when its line is ticked. Until then it moves
-  with its linked tasks and projects.
+  with its linked tasks and projects, and with its sub-goals.
+
+**One period.** `[for:: 2027-Q3]` makes a goal in the yearly note one for that
+week, month, quarter or half. Without it a goal is for its note's own period.
+
+**Sub-goals and tasks** are checkbox lines indented under a goal, at any depth:
+
+```markdown
+### Travel
+- [ ] London 🆔 gol-dddddd
+  - [ ] Book the flights 🆔 gol-eeeeee ⏳ 2027-04-02
+  - [ ] Theatre tickets [for:: 2027-05] 🆔 gol-ffffff
+```
+
+A sub-goal is for the same period as its goal unless it says otherwise. With a
+`⏳` day it also shows on that day. A goal that lives elsewhere (another list or
+note) is part of one through `[goal:: gol-…]`, like a task.
 
 **Project binding** — frontmatter on the project note:
 

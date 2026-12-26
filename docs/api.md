@@ -352,7 +352,7 @@ name like `green`) and `colorFrom` (`tag` | `project` | `habit`) when it has a c
 
 ### Periods, horizons, goals
 
-`GET /periods/:key` (`2026`, `2026-Q3`, `2026-09`, `2026-W37`) → `{ period, goals, projects,
+`GET /periods/:key` (`2026`, `2026-H2` from 1.69.0, `2026-Q3`, `2026-09`, `2026-W37`) → `{ period, goals, projects,
 projectsWithin, openTasks, doneTasks, isCurrent, isPast }`; a period is `{ key, kind, label,
 from, to, notePath }` and projects carry `health`. `GET /horizons?year=2026` → `{ year,
 quarters[4], months[12], current: { year, quarter, month, week } }`. `POST /periods/:key/note`
@@ -377,6 +377,15 @@ months[12], lists[{ key, title, cadence, goals }], notePath }`. Each goal there 
 | `POST /goals/:id/plan` | `{ dates[] }` or `{ recurrence, start }`, plus `text`, `time`, `timeEnd`, `part`, `effortMinutes` | `planned`, `board` |
 | `POST /goals/:id/log` | `{ date?, by?: 1 \| -1, text? }`: count one done, or take one off | `board` |
 | `POST /goals/:id/habit` | `{ habitId \| null }` or `{ create: true }` | `habitId`, `board` |
+| `POST /goals/:id/move` (1.69.0) | exactly one of `every` (`day`, `week`, `month`, `quarter`, `half`), `periodKey`, `list` (a name, or `null` for the year's own), `parentId` (`null` takes it out), `date`; optional `year`, the board to work in. `:id` may be a task's ref: it becomes a goal | `id`, `board` |
+| `POST /goals/:id/steps` (1.69.0) | `{ text, date?, periodKey? }`: a sub-goal or task under this one | `id`, `board` |
+
+From 1.69.0 a goal also has `parentId`, `nested` and `date` (a sub-goal's day), and on the board
+`cells` (`{ key, state, done, target, planned }` for each week, quarter or half of the year),
+`parentName` and `steps` (its sub-goals, same shape, any depth). `cadence` can be `week`, `quarter`
+or `half` too. The board gains `repeats` (the weekly, quarterly and half-yearly lists, shaped like
+`lists`, which keeps holding `day`, `month` and `once` only) and `placed[{ period, goals }]`, the
+goals for one week, month, quarter or half. `state` of a cell is `before`, `past`, `now` or `future`.
 
 `POST /projects/:id/goal { goalKey: "gol-…" | null }` binds a project to a goal (and to the
 goal's period when the project has none) or unbinds it.

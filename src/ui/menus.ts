@@ -1,4 +1,5 @@
 /** Context menus and pickers built on Obsidian's Menu / SuggestModal. */
+import { openMoveGoal } from './modals/moveGoal';
 import { linkedNoteOf } from '../core/label';
 import { projectSongNote } from './songNote';
 import { FuzzySuggestModal, Menu } from 'obsidian';
@@ -255,6 +256,14 @@ export function taskMenu(ctx: UiContext, task: Task, ev: MouseEvent, opts: { onE
     const goal = task.goalId ? ctx.index.goal(task.goalId) : undefined;
     menu.addItem((i) => i.setTitle(goal ? `Goal: ${shortLabel(goalTaskText(goal.text), 32)}…` : 'Count it toward a goal…').setIcon('target').onClick(() => pickGoal(ctx, (g) => void ctx.run('Goal', () => ctx.mutations.setTaskGoal(task.key, g?.key ?? null)), { none: goal !== undefined })));
   }
+  const asGoal = task.origin === 'goal' ? ctx.index.goal(task.key) : undefined;
+  if (asGoal) menu.addItem((i) => i.setTitle('Move among the goals…').setIcon('move').onClick(() => openMoveGoal(ctx, { goal: asGoal })));
+  else if (['daily', 'inbox', 'note'].includes(task.origin) && task.section !== 'habits' && isOpen(task)) {
+    menu.addItem((i) => i.setTitle('Make it a goal…').setIcon('goal').onClick(() => {
+      if (task.recurrence) ctx.notify('It repeats, so it stays a task. Stop the repeat first, or count it toward a goal.');
+      else openMoveGoal(ctx, { task });
+    }));
+  }
   menu.addSeparator();
   menu.addItem((i) => i.setTitle('Open in note').setIcon('file-text').onClick(() => void ctx.openFile(task.path, task.line)));
   if (task.origin === 'daily-mirror' && task.mirrorOf) {
@@ -288,9 +297,9 @@ class GoalPicker extends FuzzySuggestModal<Goal | null> {
   onChooseItem(g: Goal | null): void { this.onPick(g); }
 }
 
-export function pickGoal(ctx: UiContext, onPick: (g: Goal | null) => void, opts: { none?: boolean } = {}): void {
+export function pickGoal(ctx: UiContext, onPick: (g: Goal | null) => void, opts: { none?: boolean; not?: (g: Goal) => boolean } = {}): void {
   const year = ctx.today().slice(0, 4);
-  const goals = ctx.index.allGoals().filter((g) => g.cadence !== 'day' && g.status !== 'done' && g.status !== 'cancelled' && g.periodKey.slice(0, 4) >= year)
+  const goals = ctx.index.allGoals().filter((g) => g.cadence !== 'day' && g.status !== 'done' && g.status !== 'cancelled' && g.periodKey.slice(0, 4) >= year && !opts.not?.(g))
     .sort((a, b) => a.periodKey.localeCompare(b.periodKey) || a.line - b.line);
   if (goals.length === 0 && !opts.none) { ctx.notify('No open goals to pick from.'); return; }
   new GoalPicker(ctx, [...(opts.none ? [null] : []), ...goals], onPick).open();

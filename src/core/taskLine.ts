@@ -8,6 +8,7 @@
  */
 import type { IsoDate, Priority, TaskLine, TaskStatus, TimeBlock, UnknownToken } from './types';
 import { isIsoDate, parseEffort } from './dates';
+import { parsePeriod } from './periods';
 import { formatRecurrence, parseRecurrence } from './recurrence';
 
 export const TASK_LINE_RE = /^([ \t]*)([-*+]|\d+[.)])[ \t]+\[(.)\][ \t]+(.*?)(\r?\n?)$/;
@@ -80,6 +81,7 @@ const PERCENT_RE = /^\s*(\d{1,3})\s*%?(?=\s|$)/u;
 const TAG_RE = /(?:^|[\s(])#([\p{L}\p{N}_\-/]+)/gu;
 const TIME_RE = /^(\d{1,2}:\d{2})\s*(?:-\s*(\d{1,2}:\d{2}))?\s*:?\s*(.*)$/u;
 const GOAL_RE = /\[goal::\s*([A-Za-z0-9][\w-]*)\s*\]/u;
+const FOR_RE = /\[for::\s*([^\]]+?)\s*\]/u;
 const HABIT_RE = /\[habit::\s*(hab-[\w-]+)\s*\]/u;
 const MOVED_RE = /\[moved from::\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2})(?:\s*-\s*(\d{1,2}:\d{2}))?)?\s*\]/u;
 
@@ -120,7 +122,7 @@ export function parseTaskLine(line: string): TaskLine | undefined {
     if (t.symbol === '🔁') {
       const next = tokens[i + 1];
       let limit = next ? next.start : body.length;
-      const field = body.slice(t.start, limit).search(/\[(?:moved from|goal|habit)::/);   // an inline field is not part of the rule
+      const field = body.slice(t.start, limit).search(/\[(?:moved from|goal|habit|for)::/);   // an inline field is not part of the rule
       if (field >= 0) limit = t.start + field;
       t.value = body.slice(t.start + t.symbol.length, limit).trim();
       t.end = limit;
@@ -190,14 +192,14 @@ export function parseTaskLine(line: string): TaskLine | undefined {
     break;
   }
 
-  // 3c. The goal a task counts towards, and the habit behind a daily goal: same places.
-  const takeField = (re: RegExp): string | undefined => {
+  // 3c. The goal a task counts towards, the habit behind a daily goal, the period a goal is for: same places.
+  const takeField = (re: RegExp, ok: (v: string) => boolean = () => true): string | undefined => {
     const cut = (s: string, m: RegExpExecArray): string => (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
     const inText = re.exec(out.text);
-    if (inText) { out.text = cut(out.text, inText); return inText[1]!; }
+    if (inText && ok(inText[1]!)) { out.text = cut(out.text, inText); return inText[1]!; }
     for (let i = 0; i < out.unknown.length; i++) {
       const m = re.exec(out.unknown[i]!.raw);
-      if (!m) continue;
+      if (!m || !ok(m[1]!)) continue;
       const rest = cut(out.unknown[i]!.raw, m);
       if (rest === '') out.unknown.splice(i, 1); else out.unknown[i] = { ...out.unknown[i]!, raw: rest };
       return m[1]!;
@@ -208,6 +210,8 @@ export function parseTaskLine(line: string): TaskLine | undefined {
   if (goalId) out.goalId = goalId;
   const habitId = takeField(HABIT_RE);
   if (habitId) out.habitId = habitId;
+  const forPeriod = takeField(FOR_RE, (v) => parsePeriod(v) !== undefined);
+  if (forPeriod) out.forPeriod = parsePeriod(forPeriod)!.key;
 
   // 4. Tags: from text and from unknown gaps.
   const tags = new Set<string>();
@@ -292,6 +296,7 @@ export function serialiseTaskLine(t: TaskLine, opts: SerialiseOptions = {}): str
   if (t.movedFrom) parts.push(`[moved from:: ${t.movedFrom.date}${t.movedFrom.time ? ` ${t.movedFrom.time.start}${t.movedFrom.time.end ? ` - ${t.movedFrom.time.end}` : ''}` : ''}]`);
   if (t.goalId) parts.push(`[goal:: ${t.goalId}]`);
   if (t.habitId) parts.push(`[habit:: ${t.habitId}]`);
+  if (t.forPeriod) parts.push(`[for:: ${t.forPeriod}]`);
   if (t.id) parts.push(`🆔 ${t.id}`);
   if (t.created) parts.push(`➕ ${t.created}`);
   if (t.start) parts.push(`🛫 ${t.start}`);
@@ -321,7 +326,7 @@ function parseEquals(a: TaskLine, b: TaskLine | undefined): boolean {
   if (!b) return false;
   const pick = (t: TaskLine): string => JSON.stringify([
     t.marker, t.text, t.id, t.priority, t.created, t.start, t.scheduled, t.due, t.done, t.cancelled,
-    t.recurrence?.raw, t.blockedBy, t.effortRaw ?? t.effortMinutes, t.progress, t.mirrorLink, t.time, t.movedFrom, t.goalId, t.habitId, t.unknown.map((u) => u.raw),
+    t.recurrence?.raw, t.blockedBy, t.effortRaw ?? t.effortMinutes, t.progress, t.mirrorLink, t.time, t.movedFrom, t.goalId, t.habitId, t.forPeriod, t.unknown.map((u) => u.raw),
   ]);
   return pick(a) === pick(b);
 }

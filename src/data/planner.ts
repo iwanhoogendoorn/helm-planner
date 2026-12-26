@@ -487,10 +487,10 @@ export function goalProgress(snap: Snapshot, g: Goal, today: IsoDate, settings: 
     const share = own.target > 0 ? Math.min(1, own.done / own.target) : 0;
     return { goal: g, projects, progress: g.status === 'done' ? 1 : share, taskTotal: own.target, taskDone: own.done };
   }
-  // A goal that asks for a number is counted against it. Otherwise its tasks and projects are the work; one
+  // A goal that asks for a number is counted against it. Otherwise its tasks, sub-goals and projects are the work; one
   // that repeats has no end, so it says you are at it but never how far along.
   const counted = g.target > 1;
-  const steps = own.tasks.filter((t) => !t.recurrence && t.status !== 'cancelled' && t.status !== 'forwarded');
+  const steps = [...own.tasks.filter((t) => !t.recurrence), ...own.steps.filter((s) => s.cadence === 'once')].filter((t) => t.status !== 'cancelled' && t.status !== 'forwarded');
   const taskTotal = projects.reduce((s, h) => s + h.total, 0) + (counted ? g.target : steps.length);
   const taskDone = projects.reduce((s, h) => s + h.done, 0) + (counted ? Math.min(own.done, g.target) : steps.filter((t) => t.status === 'done').length);
   const progress = g.status === 'done' ? 1 : taskTotal > 0 ? taskDone / taskTotal : 0;
@@ -504,7 +504,7 @@ export function horizonPeriod(snap: Snapshot, period: Period, today: IsoDate, se
   const all = [...snap.projects.values()].map((p) => ({ p, per: p.period ? parsePeriod(p.period) : undefined })).filter((x): x is { p: Project; per: Period } => x.per !== undefined);
   const exact = all.filter((x) => x.per.key === period.key).map((x) => hOf(x.p)).sort(compareProjects);
   const within = all.filter((x) => periodWithin(x.per, period)).map((x) => hOf(x.p)).sort(compareProjects);
-  const goals = [...snap.goals.values()].filter((g) => g.periodKey === period.key).sort((a, b) => a.line - b.line).map((g) => goalProgress(snap, g, today, settings));
+  const goals = [...snap.goals.values()].filter((g) => !g.inside && g.periodKey === period.key).sort((a, b) => a.line - b.line).map((g) => goalProgress(snap, g, today, settings));
   return {
     period, goals, projects: exact, projectsWithin: within,
     openTasks: within.reduce((s, h) => s + h.open, 0), doneTasks: within.reduce((s, h) => s + h.done, 0),
@@ -553,6 +553,6 @@ export function goalHint(g: HorizonGoal): string {
   const pct = `${Math.round(g.progress * 100)}%`;
   if (g.goal.status === 'done') return 'achieved';
   if (g.goal.cadence === 'day') return g.taskTotal > 0 ? `${g.taskDone} of ${g.taskTotal} days · ${pct}` : 'no days counted yet';
-  if (g.goal.cadence === 'month') return g.taskTotal > 0 ? `${g.taskDone} of ${g.taskTotal} this year · ${pct}` : 'nothing counted yet';
+  if (g.goal.cadence !== 'once') return g.taskTotal > 0 ? `${g.taskDone} of ${g.taskTotal} this year · ${pct}` : 'nothing counted yet';
   return g.taskTotal > 0 ? `${g.taskDone}/${g.taskTotal} tasks · ${pct}` : g.projects.length > 0 ? 'its project has no tasks yet' : 'nothing planned yet';
 }

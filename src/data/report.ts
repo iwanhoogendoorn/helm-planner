@@ -239,6 +239,7 @@ export function buildReport(snap: Snapshot, opts: ReportOptions, today: IsoDate,
   // ── Goals bound to this period, or to the periods inside it ──
   const goals: HorizonGoal[] = [];
   for (const g of snap.goals.values()) {
+    if (g.inside) continue;
     const gp = g.periodKey;
     const inside = period ? (gp === period.key || withinKey(gp, from, to)) : withinKey(gp, from, to);
     if (inside) goals.push(goalProgress(snap, g, today, settings));

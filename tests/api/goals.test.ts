@@ -44,4 +44,34 @@ describe('goals over the API', () => {
     expect(st.status).toBe(200);
     expect(st.body.goalLists.find((g: any) => g.label === '2026 · Travel')).toMatchObject({ count: 3 });
   });
+  it('moves a goal between periods and lists, and one place at a time', async () => {
+    const { call, id, find } = await board();
+    const lisbon = id('Lisbon');
+    const q = await call('POST', `goals/${lisbon}/move`, { periodKey: '2026-Q4' });
+    expect(q.body).toMatchObject({ id: lisbon });
+    expect(q.body.board.placed).toMatchObject([{ period: { key: '2026-Q4' }, goals: [{ id: lisbon, periodKey: '2026-Q4' }] }]);
+    const w = await call('POST', `goals/${id('Songs on the Piano')}/move`, { every: 'week' });
+    expect(w.body.board.repeats).toMatchObject([{ cadence: 'week', title: 'Every week' }]);
+    // Apps from before this read `lists` strictly: only day, month and once go there.
+    expect(new Set(w.body.board.lists.map((l: any) => l.cadence))).toEqual(new Set(['day', 'month', 'once']));
+    const back = await call('POST', `goals/${lisbon}/move`, { list: null });
+    expect(find(back.body.board, 'Lisbon')).toMatchObject({ periodKey: '2026' });
+    expect(back.body.board.placed).toEqual([]);
+    expect((await call('POST', `goals/${lisbon}/move`, {})).status).toBe(400);
+    expect((await call('POST', `goals/${lisbon}/move`, { every: 'week', list: 'Buy' })).status).toBe(400);
+    expect((await call('POST', `goals/${lisbon}/move`, { periodKey: '2026-H3' })).status).toBe(400);
+    expect((await call('POST', 'goals/gol-nope00/move', { every: 'week' })).status).toBe(404);
+  });
+  it('adds sub-goals, nests them, and refuses a circle', async () => {
+    const { call, id, find } = await board();
+    const lisbon = id('Lisbon');
+    const one = await call('POST', `goals/${lisbon}/steps`, { text: 'Book the flight', date: '2026-08-28' });
+    expect(find(one.body.board, 'Lisbon').steps).toMatchObject([{ id: one.body.id, date: '2026-08-28', nested: true, parentId: lisbon }]);
+    const two = await call('POST', `goals/${one.body.id}/steps`, { text: 'Renew the passport' });
+    expect(find(two.body.board, 'Lisbon').steps[0].steps).toMatchObject([{ text: 'Renew the passport' }]);
+    expect((await call('POST', `goals/${lisbon}/move`, { parentId: two.body.id })).status).toBeGreaterThanOrEqual(400);
+    const out = await call('POST', `goals/${one.body.id}/move`, { parentId: null });
+    expect(find(out.body.board, 'Lisbon').steps).toEqual([]);
+    expect((await call('POST', `goals/${lisbon}/steps`, { text: '  ' })).status).toBe(400);
+  });
 });
