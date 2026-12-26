@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.69.0 — 2026-12-27
+
+- **Goals for a week, month, quarter, half year or year.** The Goals tab has a
+  view for each. A goal is for one period ("Finish the course", Q1), or it
+  comes back every week, month, quarter or half year and counts up. Every day
+  stays with your habits.
+- **Move anything.** Send a goal to another period or list, or under another
+  goal. Right-click a loose task to make it a goal. When a period is over, one
+  button carries what is still open to the current one.
+- **Sub-goals and tasks under a goal**, as deep as you like. Give one a day and
+  it shows up on that day. Ticking them moves the goal along. A pasted list
+  keeps its indented lines as sub-goals.
+- **API for the iPhone app:** routes to move goals and add sub-goals (see
+  `docs/api.md`).
+
 ## 1.68.0 — 2026-12-26
 
 - **Goals: the year on a page.** A new tab with your daily goals, monthly goals
