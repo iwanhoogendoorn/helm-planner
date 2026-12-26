@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.68.0 — 2026-12-26
+
+- **Goals: the year on a page.** A new tab with your daily goals, monthly goals
+  and lists for the year, a table of all twelve months, and how far along each
+  one is. Paste a list with headings (Day, Month, Year, Travel…) and it is
+  sorted into place. Everything is written under `## Goals` in the yearly note.
+- **Plan a goal** on one day, several days at once, or as a repeat, or give it
+  a start and a target date. The tasks know their goal, so ticking one moves
+  the goal along. For a monthly goal, "Spread" picks the days for you.
+- **Daily goals run on habits.** Link a habit you already have or make one from
+  the goal, and tick it from the page.
+- **Monthly goals count.** "2 x songs" needs two a month: + counts one, −
+  takes it off.
+- **Any task can count toward a goal**, from its right-click menu.
+- Review lists only goals that are under way, and the Dashboard shows one bar
+  per list instead of one per goal.
+- The task window is packed tighter, so it fits without scrolling.
+- Header buttons keep their icons when the Helm pane is narrow.
+- **API for the iPhone app:** the goals board, import, plan, count and habit
+  routes (see `docs/api.md`).
+
 ## 1.67.0 — 2026-12-20
 
 - **Subtasks on the calendar.** Every block shows how many of its subtasks are
