@@ -1403,6 +1403,20 @@ button.helm-subhabit-summary.is-met { color: var(--text-normal); }
 .helm-feed-url { min-width: 260px; }
 .helm-statusbar { cursor: pointer; }
 @container (max-width: 700px) { .helm-cal-with-backlog { flex-direction: column; } .helm-backlog { flex-basis: auto; width: auto; max-width: none; height: 260px; } }
+/* Task editor: everything in one window, like Capture. */
+.helm-task-editor { gap: 8px; }
+.helm-task-editor > .helm-hint { margin-top: -4px; }
+.helm-editor-repeat { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.helm-editor-repeat > input[type="text"] { flex: 1 1 200px; width: auto; min-width: 0; }
+.helm-editor-repeat .helm-capture-repeat { margin-top: 0; }
+/* Notes / Drawings / Links: the label sits beside its list; empty, the hint and the buttons share one line. */
+.helm-editor-attach { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+.helm-editor-attach > .helm-field-label { padding-top: 6px; }
+.helm-editor-attach .helm-notes:has(> .helm-note-list > .helm-note-empty:only-child) { flex-direction: row-reverse; align-items: center; gap: 8px; }
+.helm-editor-attach .helm-notes:has(> .helm-note-list > .helm-note-empty:only-child) > .helm-note-list { flex: 1 1 auto; min-width: 0; }
+.helm-editor-attach .helm-notes:has(> .helm-note-list > .helm-note-empty:only-child) > .helm-note-bar { flex: none; }
+.helm-editor-attach .helm-attach-section:not(:has(.helm-attach-row)) { flex-direction: row; align-items: center; justify-content: space-between; }
+.helm-editor-attach .helm-note-list { max-height: 30vh; overflow-y: auto; }
 
 /* Add subtasks: one window for many */
 .helm-subtask-modal .helm-subtask-input { width: 100%; min-height: 2.2em; resize: none; overflow-y: auto; font: inherit; line-height: 1.4; }

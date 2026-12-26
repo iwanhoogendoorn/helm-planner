@@ -88,17 +88,17 @@ export function openTaskEditor(ctx: UiContext, task: Task): void {
 
   const field = (label: string, ...els: HTMLElement[]): HTMLElement => h('label', { cls: 'helm-field' }, h('span', { cls: 'helm-field-label', text: label }), ...els);
   root.append(
+    // Packed to fit one window: no half-empty rows, and an empty Notes / Drawings / Links is a single line.
     field('Text', text),
-    h('div', { cls: 'helm-grid2' }, field('Status', status), field('Priority', priority)),
+    where,
+    h('div', { cls: 'helm-grid3' }, field('Status', status), field('Priority', priority), field('Effort', effort.el)),
     h('div', { cls: 'helm-grid3' }, field('Planned for', h('div', { cls: 'helm-row' }, scheduled, partSel)), field('Due', due), field('Start (not before)', start)),
     conflict,
-    h('div', { cls: 'helm-grid3' }, field('Effort', effort.el), field('Time block', h('div', { cls: 'helm-row' }, timeStart, timeEnd)), field('Repeat', h('div', {}, recurrence, repeatRow))),
-    h('div', { cls: 'helm-grid2' }, field('How far along', progressRow), h('div', {})),
-    field('Blocked by (ids)', blockedBy),
-    where,
-    h('div', { cls: 'helm-field' }, h('span', { cls: 'helm-field-label', text: 'Notes' }), notesSection(ctx, targetForTask(task))),
-    h('div', { cls: 'helm-field' }, h('span', { cls: 'helm-field-label', text: 'Drawings' }), drawingsSection(ctx, targetForTask(task))),
-    h('div', { cls: 'helm-field' }, h('span', { cls: 'helm-field-label', text: 'Links' }), linksSection(ctx, links)),
+    h('div', { cls: 'helm-grid3' }, field('Time block', h('div', { cls: 'helm-row' }, timeStart, timeEnd)), field('How far along', progressRow), field('Blocked by (ids)', blockedBy)),
+    field('Repeat', h('div', { cls: 'helm-editor-repeat' }, recurrence, repeatRow)),
+    h('div', { cls: 'helm-field helm-editor-attach' }, h('span', { cls: 'helm-field-label', text: 'Notes' }), notesSection(ctx, targetForTask(task))),
+    h('div', { cls: 'helm-field helm-editor-attach' }, h('span', { cls: 'helm-field-label', text: 'Drawings' }), drawingsSection(ctx, targetForTask(task))),
+    h('div', { cls: 'helm-field helm-editor-attach' }, h('span', { cls: 'helm-field-label', text: 'Links' }), linksSection(ctx, links)),
     h('div', { cls: 'helm-modal-buttons' },
       button('Follow up…', { icon: 'corner-down-right', cls: 'helm-btn-quiet', title: 'Continue this task another day', onClick: () => { m.close(); openFollowUp(ctx, task); } }),
       button('Project…', { icon: 'folder-input', title: 'Move it in, make one from it, or point one at it', onClick: (ev) => projectMenuForTask(ctx, src, ev, { before: () => m.close() }) }),
