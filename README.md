@@ -72,6 +72,22 @@ unplanned, week numbers that open the week, drop a task on a day to plan it)
 jump between levels. Every scope shows the goals and the projects bound to
 that period underneath, with inline add/bind.
 
+## Goals — the year on a page
+
+The **Goals** tab holds one year: what you do every day, every month, and the
+lists for the year itself (This year, Travel, Buy, or any list you name).
+
+- **Paste a list** with headings and it is sorted for you.
+- **Plan** any goal on one day, several days, or a repeat ("every month on the
+  8th and 24th"), or give it a start and a target date.
+- **Every day** goals are scored by a habit: link one you have, or make one.
+- **Every month** goals count up to their number ("2 x songs"). The + counts
+  one done today; ticking a planned task counts too.
+- The table at the top shows all twelve months. Click one to see it.
+
+Right-click any task to count it toward a goal. It all lives under `## Goals`
+in your yearly note.
+
 ## Horizons — goals by year, quarter, month, week
 
 Goals live where you already plan the long game: in your **yearly, quarterly,
@@ -223,7 +239,7 @@ project (and also the day if dated). With neither, into the inbox note.
 
 | Command | |
 |---|---|
-| Open Helm / Today / Week / Month / Quarter / Year / Projects / Inbox / Review / Horizons / Dashboard | the tabs and calendar scopes |
+| Open Helm / Today / Week / Month / Quarter / Year / Projects / Inbox / Review / Goals / Horizons / Dashboard | the tabs and calendar scopes |
 | Capture a task · Capture a task for today | |
 | Plan my day · Wrap up the day | the two rituals |
 | Open today’s daily note (create if missing) | |

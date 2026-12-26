@@ -5,7 +5,7 @@ import type { HelmIndex } from '../data/index';
 import type { Mutations } from '../data/mutations';
 import type { ExternalCalendars } from '../data/external';
 
-export type TabId = 'today' | 'week' | 'projects' | 'inbox' | 'review' | 'horizons' | 'dashboard' | 'habits';
+export type TabId = 'today' | 'week' | 'projects' | 'inbox' | 'review' | 'goals' | 'horizons' | 'dashboard' | 'habits';
 
 export interface UiContext {
   app: App;

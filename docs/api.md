@@ -361,6 +361,23 @@ creates the periodic note from the template → `{ path, period, written }`.
 `GET /goals?period=` lists goals `{ id, key, text, title, periodKey, status, path, line,
 projectIds, progress, taskTotal, taskDone }`. `POST /goals { periodKey, text }` → 201.
 `PATCH /goals/:id { status?: todo|done|cancelled, text? }`. `DELETE /goals/:id`.
+
+From 1.68.0 a goal also has `cadence` (`day`, `month`, `once`), `group` (its list), `target`,
+`habitId`, `start`, `due` and `done`; `POST /goals` takes `group`, and `PATCH` takes `start` and
+`due` (`null` clears). Tasks carry `goalId`.
+
+`GET /goals/board?year=` is the Goals page: `{ year, today, focusMonth, startsIn?, elapsed, totals,
+months[12], lists[{ key, title, cadence, goals }], notePath }`. Each goal there adds `state`
+(`open`, `later`, `planned`, `doing`, `done`, `cancelled`), `doneCount`, `targetCount`, `months`,
+`tasks`, `next`, `projects`, `habit` (with its `parts`), `suggestedHabit`, `streak` and `todayState`.
+
+| Route | Body | Answers |
+|---|---|---|
+| `POST /goals/import` | `{ year \| periodKey, text }`: a list with headings; goals already there are skipped | `added`, `skipped`, `board` |
+| `POST /goals/:id/plan` | `{ dates[] }` or `{ recurrence, start }`, plus `text`, `time`, `timeEnd`, `part`, `effortMinutes` | `planned`, `board` |
+| `POST /goals/:id/log` | `{ date?, by?: 1 \| -1, text? }`: count one done, or take one off | `board` |
+| `POST /goals/:id/habit` | `{ habitId \| null }` or `{ create: true }` | `habitId`, `board` |
+
 `POST /projects/:id/goal { goalKey: "gol-…" | null }` binds a project to a goal (and to the
 goal's period when the project has none) or unbinds it.
 
@@ -427,7 +444,8 @@ those tiles drill down like the rest. Every task list is a list of **refs** (`ta
 shapes to know: a series entry's `key` is an identifier and its `label` is the text the
 Dashboard shows (the age bucket for tasks without a date is `key: "unknown"`, `label: "no
 date"`; show `label`), and `goals[].projects` is a **count** of linked projects, not a list —
-`GET /goals` has the ids. Without `from`/`to` it is the last 30 days; `sources` defaults to daily
+`GET /goals` has the ids. `goalLists` is the same rolled up to one row per list (`key`, `label`,
+`periodKey`, `progress`, `count`). Without `from`/`to` it is the last 30 days; `sources` defaults to daily
 notes only, as on the tab. `GET /stats/options` → `{ areas, tags, sources, projects:
 [ { id, title, status } ], periods: { year, quarter, month, week } }` for the filter pickers.
 

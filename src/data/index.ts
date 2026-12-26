@@ -11,6 +11,7 @@ import { isProjectNote, parseProject } from '../core/project';
 import { itemsNeeded, parseHabit, splitItemCount } from '../core/habit';
 import { findRegion, partOfLine, type Section } from '../core/dailyNote';
 import { derivedKey, hash } from '../core/ids';
+import { cadenceOf, goalTarget, groupName } from '../core/goals';
 import { formatDate, parseDateFromPath } from '../core/dates';
 import { isDrawingPath, parseDrawing, type Drawing } from '../core/drawing';
 import { contentHasHelmKeys, hasHelmKeys, notePreview, notesSectionLinks, noteTitle, parseNoteRef, wikilinksIn, type NotePreview, type NoteRef } from '../core/noteRef';
@@ -318,10 +319,12 @@ export class HelmIndex {
       const heading = doc.headings.find((h) => h.text.trim().toLowerCase() === want) ?? doc.headings.find((h) => /^(goals?|objectives?|okrs?)$/i.test(h.text.trim()));
       if (heading) {
         const { start, end } = sectionRange(doc, heading);
+        const lists = period.kind === 'year' ? doc.headings.filter((h) => h.line > heading.line && h.line < end) : [];
         for (const dt of doc.tasks) {
           if (dt.line < start || dt.line >= end || dt.depth > 0) continue;
           const key = dt.task.id ?? derived(dt.task.text);
-          entry.tasks.push({ ...dt.task, key, path, line: dt.line, depth: 0, childKeys: [], origin: 'goal', periodKey: period.key });
+          const list = lists.filter((h) => h.line < dt.line).pop();
+          entry.tasks.push({ ...dt.task, key, path, line: dt.line, depth: 0, childKeys: [], origin: 'goal', periodKey: period.key, ...(list ? { goalHeading: list.text.trim() } : {}) });
         }
       }
       return entry;
@@ -445,7 +448,7 @@ export class HelmIndex {
     }
 
     for (const t of tasks.values()) {
-      if (t.origin === 'goal' && t.periodKey) goals.set(t.key, { id: t.id ?? t.key, key: t.key, text: t.text, periodKey: t.periodKey, status: t.status, path: t.path, line: t.line, projectIds: [] });
+      if (t.origin === 'goal' && t.periodKey) goals.set(t.key, goalOf(t, t.periodKey));
     }
     for (const t of tasks.values()) {
       if (t.parentKey) tasks.get(t.parentKey)?.childKeys.push(t.key);
@@ -842,7 +845,17 @@ export class HelmIndex {
   hasFile(path: string): boolean { return this.files.has(path); }
 }
 
-export function emptySnapshot(): Snapshot {
+export /** A goal line read as a goal. */
+function goalOf(t: Task, periodKey: string): Goal {
+  const group = groupName(t.goalHeading);
+  return {
+    id: t.id ?? t.key, key: t.key, text: t.text, periodKey, status: t.status, path: t.path, line: t.line, projectIds: [],
+    cadence: cadenceOf(t.goalHeading), target: goalTarget(t.text), ...(group ? { group } : {}), ...(t.habitId ? { habitId: t.habitId } : {}),
+    ...(t.start ? { start: t.start } : {}), ...(t.due ? { due: t.due } : {}), ...(t.done ? { done: t.done } : {}),
+  };
+}
+
+function emptySnapshot(): Snapshot {
   return { builtAt: 0, tasks: new Map(), projects: new Map(), habits: new Map(), goals: new Map(), completions: [], itemCompletions: [], dailyNotes: new Map(), diagnostics: [], tasksByPath: new Map(), drawings: new Map(), notes: new Map() };
 }
 

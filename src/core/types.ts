@@ -64,6 +64,10 @@ export interface TaskLine {
    * not filled in again, and the move never drags the rest of the series along.
    */
   movedFrom?: { date: IsoDate; time?: TimeBlock };
+  /** `[goal:: gol-…]` — the goal this task counts towards. */
+  goalId?: string;
+  /** `[habit:: hab-…]` — on a daily goal: the habit that keeps its score. */
+  habitId?: string;
   unknown: UnknownToken[];
   raw: { indent: string; bullet: string; eol: string; line: string };
 }
@@ -95,7 +99,12 @@ export interface Task extends TaskLine {
   mirrorOf?: string;
   /** For a goal line: the period key of the periodic note it lives in. */
   periodKey?: string;
+  /** For a goal line in a yearly note: the sub-heading it sits under, as written. */
+  goalHeading?: string;
 }
+
+/** How often a goal counts: every day (through a habit), a number of times every month, or once in the period. */
+export type GoalCadence = 'day' | 'month' | 'once';
 
 /** A goal is a checkbox line under the Goals heading of a yearly, quarterly or monthly note. */
 export interface Goal {
@@ -107,6 +116,16 @@ export interface Goal {
   path: string;
   line: number;
   projectIds: string[];
+  cadence: GoalCadence;
+  /** The list it is on in a yearly note (`Every month`, `Travel`); undefined for the period's own list. */
+  group?: string;
+  /** How many times it asks for: per month for a monthly goal, in total for the others. */
+  target: number;
+  habitId?: string;
+  /** Not before / by. */
+  start?: IsoDate;
+  due?: IsoDate;
+  done?: IsoDate;
 }
 
 export interface Phase {
@@ -381,7 +400,7 @@ export interface HelmSettings {
   rolloverTarget: 'tomorrow' | 'unschedule';
   staleProjectDays: number;
   weekStartsOn: 1 | 7;
-  defaultTab: 'today' | 'week' | 'projects' | 'habits' | 'inbox' | 'review' | 'horizons' | 'dashboard';
+  defaultTab: 'today' | 'week' | 'projects' | 'habits' | 'inbox' | 'review' | 'goals' | 'horizons' | 'dashboard';
   openOnStartup: boolean;
   showTimeBlocks: boolean;
   /** Whether a task's steps start folded away. Tasks you have folded or unfolded by hand ignore it. */

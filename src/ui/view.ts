@@ -9,6 +9,7 @@ import { renderCalendar, type CalendarState } from './tabs/calendar';
 import { renderProjects, type ProjectsState } from './tabs/projects';
 import { renderInbox, type InboxState } from './tabs/inbox';
 import { renderReview, type ReviewState } from './tabs/review';
+import { renderGoals, defaultGoalsState, type GoalsState } from './tabs/goals';
 import { renderHorizons, type HorizonsState } from './tabs/horizons';
 import { renderDashboard, type DashboardState, defaultDashboardState } from './tabs/dashboard';
 import { renderHabits, type HabitsState, defaultHabitsState } from './tabs/habits';
@@ -25,11 +26,12 @@ const TABS: { id: TabId; label: string; icon: string }[] = [
   { id: 'habits', label: 'Habits', icon: 'repeat' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
   { id: 'review', label: 'Review', icon: 'clipboard-check' },
+  { id: 'goals', label: 'Goals', icon: 'target' },
   { id: 'horizons', label: 'Horizons', icon: 'mountain' },
   { id: 'dashboard', label: 'Dashboard', icon: 'bar-chart-3' },
 ];
 
-interface ViewState { tab: TabId; date?: IsoDate; weekAnchor?: IsoDate; scope?: CalendarState['scope']; projectId?: string; year?: number; periodKey?: string }
+interface ViewState { tab: TabId; date?: IsoDate; weekAnchor?: IsoDate; scope?: CalendarState['scope']; projectId?: string; year?: number; periodKey?: string; goalYear?: number }
 
 export class HelmView extends ItemView {
   private tab: TabId;
@@ -38,6 +40,7 @@ export class HelmView extends ItemView {
   private projectsState: ProjectsState = { filter: '', showClosed: false, collapsed: new Map(), showDone: true };   // a project keeps its finished work in view
   private inboxState: InboxState = { collapsed: new Map() };
   private reviewState: ReviewState = { collapsed: new Map(), checks: new Set() };
+  private goalsState: GoalsState = defaultGoalsState();
   private horizonsState: HorizonsState;
   private dashboardState: DashboardState = defaultDashboardState();
   private habitsState: HabitsState = defaultHabitsState();
@@ -104,6 +107,7 @@ export class HelmView extends ItemView {
     const s: ViewState = { tab: this.tab, date: this.todayState.date, weekAnchor: this.weekState.anchor, scope: this.weekState.scope };
     if (this.projectsState.projectId) s.projectId = this.projectsState.projectId;
     s.year = this.horizonsState.year;
+    if (this.goalsState.year !== undefined) s.goalYear = this.goalsState.year;
     if (this.horizonsState.selected) s.periodKey = this.horizonsState.selected;
     return s as unknown as Record<string, unknown>;
   }
@@ -116,6 +120,7 @@ export class HelmView extends ItemView {
     if (s.scope) this.weekState.scope = s.scope;
     if (s.projectId !== undefined) this.projectsState.projectId = s.projectId;
     if (typeof s.year === 'number') this.horizonsState.year = s.year;
+    if (typeof s.goalYear === 'number') this.goalsState.year = s.goalYear;
     if (s.periodKey) this.horizonsState.selected = s.periodKey;
     await super.setState(state, result);
     if (this.body) this.render();
@@ -126,6 +131,7 @@ export class HelmView extends ItemView {
     if (tab === 'today' && opts.date) this.todayState.date = opts.date;
     if (tab === 'week') { if (opts.date) this.weekState.anchor = opts.date; if (opts.scope) this.weekState.scope = opts.scope; }
     if (tab === 'projects') this.projectsState.projectId = opts.projectId;
+    if (tab === 'goals' && opts.periodKey) { const y = Number(opts.periodKey.slice(0, 4)); if (y) { this.goalsState.year = y; this.goalsState.month = undefined; } }
     if (tab === 'horizons' && opts.periodKey) { this.horizonsState.selected = opts.periodKey; const y = Number(opts.periodKey.slice(0, 4)); if (y) this.horizonsState.year = y; }
     this.render();
     this.app.workspace.requestSaveLayout();
@@ -222,6 +228,7 @@ export class HelmView extends ItemView {
         case 'projects': renderProjects(ctx, this.body, this.projectsState); break;
         case 'inbox': renderInbox(ctx, this.body, this.inboxState); break;
         case 'review': renderReview(ctx, this.body, this.reviewState); break;
+        case 'goals': renderGoals(ctx, this.body, this.goalsState); break;
         case 'horizons': renderHorizons(ctx, this.body, this.horizonsState); break;
         case 'dashboard': renderDashboard(ctx, this.body, this.dashboardState); break;
         case 'habits': renderHabits(ctx, this.body, this.habitsState); break;

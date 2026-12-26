@@ -13,14 +13,16 @@
  *    than removed; mirrors on past days are never rewritten.
  */
 import { safeFolder } from '../core/paths';
-import type { Habit, HabitColor, HabitItem, HabitPart, HelmSettings, IsoDate, Phase, Project, ProjectPriority, ProjectStatus, Task, TaskLine, TaskStatus, TimeBlock } from '../core/types';
+import type { Goal, Habit, HabitColor, HabitItem, HabitPart, HelmSettings, IsoDate, Phase, Project, ProjectPriority, ProjectStatus, Recurrence, Task, TaskLine, TaskStatus, TimeBlock } from '../core/types';
 import { parseTaskLine, serialiseTaskLine, withStatus, newTaskLine, STATUS_MARKER } from '../core/taskLine';
 import { DAY_PARTS, emptyContent, findRegion, isEmptyRegion, partOfTime, readRegion, removeLines, writeRegion, type DayPart, type RegionContent, type Section } from '../core/dailyNote';
-import { parseDocument, sectionInsertPoint, type Document } from '../core/document';
+import { parseDocument, sectionInsertPoint, sectionRange, type DocHeading, type Document } from '../core/document';
 import { addDays, diffDays, formatDate } from '../core/dates';
-import { formatRecurrence, nextOccurrence, shiftRecurrence } from '../core/recurrence';
+import { formatRecurrence, nextOccurrence, occursOn, parseRecurrence, shiftRecurrence } from '../core/recurrence';
 import { cleanGroup, cleanItemLink, formatHistoryEntry, formatPauseEntry, itemLineText, itemsFrontmatter, itemsNeeded, splitItemCount } from '../core/habit';
 import { derivedKey, uniqueId } from '../core/ids';
+import { goalHabitTitle, goalTaskText, groupName, parseGoalList, sameGroup, YEAR_HEADING, type GoalDraft } from '../core/goals';
+import { tallyLineOn } from './goals';
 import { setFrontmatter, yamlScalar } from '../core/frontmatter';
 import { parseProject, renderProjectNote } from '../core/project';
 import { assignmentLine, type Assignment } from '../core/profiles';
@@ -32,7 +34,7 @@ import { dayPartOf, habitDue, habitOccurrences } from './habits';
 import { misfiledDate, seriesDate } from './planner';
 import { partWindow, preferredSlot } from './conflicts';
 import { toHhmm, toMinutes } from './timegrid';
-import { parsePeriod, periodOf, type Period, type PeriodKind } from '../core/periods';
+import { parsePeriod, periodContains, periodOf, type Period, type PeriodKind } from '../core/periods';
 import { bundledTemplate, bundledDailyTemplate, renderDailyTemplate, renderKnownTags, type TemplateConfig } from '../core/periodicTemplates';
 
 // Pure template rendering lives with the templates; re-exported for the callers that import it from here.
@@ -595,6 +597,7 @@ export class Mutations {
     if (t.start) fields.start = addDays(t.start, shift);
     if (t.effortRaw) fields.effortRaw = t.effortRaw;
     if (t.effortMinutes !== undefined) fields.effortMinutes = t.effortMinutes;
+    if (t.goalId) fields.goalId = t.goalId;
     if (time) fields.time = time;
     if (t.id) fields.id = this.newTaskId();
     if (t.origin === 'daily') {
@@ -1806,13 +1809,13 @@ export class Mutations {
     });
   }
 
-  async createHabit(spec: { title: string; schedule: string; targetPerWeek?: number; graceDays?: number; icon?: string; iconImage?: string; parts?: HabitPart[]; color?: HabitColor; items?: string[]; itemsPerDay?: number }): Promise<string> {
+  async createHabit(spec: { title: string; schedule: string; targetPerWeek?: number; graceDays?: number; icon?: string; iconImage?: string; parts?: HabitPart[]; color?: HabitColor; items?: string[]; itemsPerDay?: number; start?: IsoDate }): Promise<string> {
     const folder = this.settings.habitsFolder.replace(/\/+$/, '');
     const title = spec.title.trim().replace(/[\\/:*?"<>|]/g, '-');
     const path = `${folder ? folder + '/' : ''}${title}.md`;
     if (await this.d.vault.exists(path)) throw new Error(`A note already exists at ${path}`);
     const id = uniqueId('hab', (x) => this.index.snapshot.habits.has(x), this.d.rng);
-    await this.createFile(path, renderHabitNote({ id, title: spec.title.trim(), schedule: spec.schedule, today: this.today, ...(spec.targetPerWeek ? { targetPerWeek: spec.targetPerWeek } : {}), ...(spec.graceDays !== undefined ? { graceDays: spec.graceDays } : {}), ...(spec.icon ? { icon: spec.icon } : {}), ...(spec.iconImage ? { iconImage: spec.iconImage } : {}) , ...(spec.parts && spec.parts.length ? { parts: spec.parts } : {}), ...(spec.color ? { color: spec.color } : {}), ...(spec.items && spec.items.length ? { items: this.newItems(spec.items, []) } : {}), ...(spec.itemsPerDay !== undefined ? { itemsPerDay: spec.itemsPerDay } : {}) }));
+    await this.createFile(path, renderHabitNote({ id, title: spec.title.trim(), schedule: spec.schedule, today: spec.start ?? this.today, ...(spec.targetPerWeek ? { targetPerWeek: spec.targetPerWeek } : {}), ...(spec.graceDays !== undefined ? { graceDays: spec.graceDays } : {}), ...(spec.icon ? { icon: spec.icon } : {}), ...(spec.iconImage ? { iconImage: spec.iconImage } : {}) , ...(spec.parts && spec.parts.length ? { parts: spec.parts } : {}), ...(spec.color ? { color: spec.color } : {}), ...(spec.items && spec.items.length ? { items: this.newItems(spec.items, []) } : {}), ...(spec.itemsPerDay !== undefined ? { itemsPerDay: spec.itemsPerDay } : {}) }));
     return id;
   }
 
@@ -2646,23 +2649,170 @@ export class Mutations {
     return exists ? 'replaced' : 'created';
   }
 
-  /** Append a goal line under the Goals heading of the period's note (created when missing). */
-  async addGoal(periodKey: string, text: string): Promise<string> {
+  /**
+   * Append a goal line under the Goals heading of the period's note (note and heading created when missing).
+   * `group` is the list it goes on in a yearly note: `Every day`, `Every month`, or one of your own (`Travel`).
+   */
+  async addGoal(periodKey: string, text: string, group?: string): Promise<string> {
+    const [id] = await this.writeGoals(periodKey, [{ text: text.trim(), done: false, ...(group ? { group } : {}) }]);
+    return id!;
+  }
+
+  /** Put a pasted list of goals into a year's note. A goal already on its list is left alone, so pasting twice adds nothing. */
+  async importGoals(periodKey: string, raw: string): Promise<{ added: number; skipped: number }> {
+    const period = parsePeriod(periodKey);
+    if (!period) throw new Error(`Not a period: ${periodKey}`);
+    const drafts = parseGoalList(raw);
+    if (drafts.length === 0) throw new Error('No goals in that text: put one on each line');
+    const sig = (text: string, group: string | undefined): string => `${(period.kind === 'year' ? groupName(group) ?? '' : '').toLowerCase()}|${text.replace(/\s+/g, ' ').trim().toLowerCase()}`;
+    const have = new Set(this.index.allGoals().filter((g) => g.periodKey === period.key).map((g) => sig(g.text, g.group)));
+    const fresh = drafts.filter((d) => { const k = sig(d.text, d.group); if (have.has(k)) return false; have.add(k); return true; });
+    if (fresh.length > 0) await this.writeGoals(period.key, fresh);
+    return { added: fresh.length, skipped: drafts.length - fresh.length };
+  }
+
+  /** Write goal lines onto their lists in one save. Only a yearly note has lists; elsewhere they go under the heading itself. */
+  private async writeGoals(periodKey: string, drafts: GoalDraft[]): Promise<string[]> {
     const period = parsePeriod(periodKey);
     if (!period) throw new Error(`Not a period: ${periodKey}`);
     const path = await this.ensurePeriodicNote(period);
-    const id = uniqueId('gol', (x) => this.index.snapshot.tasks.has(x), this.d.rng);
-    const want = this.settings.goalsHeading.replace(/^#+\s*/, '').trim().toLowerCase();
-    await this.editFile(path, (lines, doc) => {
-      const h = doc.headings.find((x) => x.text.trim().toLowerCase() === want) ?? doc.headings.find((x) => /^(goals?|objectives?|okrs?)$/i.test(x.text.trim()));
-      const line = serialiseTaskLine(newTaskLine(text.trim(), { id, created: this.today }));
-      if (h) { lines.splice(sectionInsertPoint(doc, h), 0, line); return true; }
-      let e = lines.length;
-      while (e > 0 && lines[e - 1]!.trim() === '') e--;
-      lines.splice(e, lines.length - e, '', this.settings.goalsHeading, '', line, '');
+    const ids: string[] = [];
+    const items = drafts.map((d) => {
+      const id = uniqueId('gol', (x) => ids.includes(x) || this.index.snapshot.tasks.has(x), this.d.rng);
+      ids.push(id);
+      return { group: period.kind === 'year' ? groupName(d.group) : undefined, line: serialiseTaskLine(newTaskLine(d.text, { id, created: this.today, ...(d.done ? { status: 'done', marker: 'x', done: this.today } : {}) })) };
+    });
+    const groups = [...new Set(items.map((x) => x.group))];
+    await this.editFile(path, (lines) => {
+      for (const group of groups) this.insertGoals(lines, group, items.filter((x) => x.group === group).map((x) => x.line), groups.length > 1);
       return true;
     });
+    return ids;
+  }
+
+  /** Splice goal lines into `lines` at the end of their list, making the heading (and the list's own) when missing. */
+  private insertGoals(lines: string[], group: string | undefined, add: string[], named: boolean): void {
+    const want = this.settings.goalsHeading.replace(/^#+\s*/, '').trim().toLowerCase();
+    const find = (): { doc: Document; h: DocHeading | undefined } => {
+      const doc = parseDocument(lines.join('\n'));
+      return { doc, h: doc.headings.find((x) => x.text.trim().toLowerCase() === want) ?? doc.headings.find((x) => /^(goals?|objectives?|okrs?)$/i.test(x.text.trim())) };
+    };
+    let { doc, h } = find();
+    if (!h) {
+      while (lines.length > 0 && lines[lines.length - 1]!.trim() === '') lines.pop();
+      lines.push('', this.settings.goalsHeading, '');
+      ({ doc, h } = find());
+      if (!h) throw new Error('The goals heading in the settings is not a heading');
+    }
+    const { end } = sectionRange(doc, h);
+    const lists = doc.headings.filter((x) => x.line > h!.line && x.line < end);
+    const list = lists.find((x) => sameGroup(x.text, group));
+    const back = (from: number, to: number): number => { let i = to; while (i > from && lines[i - 1]!.trim() === '') i--; return i; };
+    if (!list && (group !== undefined || named)) {
+      lines.splice(back(h.line + 1, end), 0, '', `${'#'.repeat(Math.min(6, h.level + 1))} ${group ?? YEAR_HEADING}`, '', ...add);
+      return;
+    }
+    // On its own list, up to the next heading; the period's own goals sit above the first list.
+    const from = (list ?? h).line + 1;
+    const next = lists.find((x) => x.line >= from)?.line ?? end;
+    const at = back(from, next);
+    lines.splice(at, 0, ...(at === from ? [''] : []), ...add, ...(at === from && lines[at] !== undefined && lines[at]!.trim() !== '' ? [''] : []));
+  }
+
+  private goalOrThrow(key: string): Goal {
+    const g = this.index.goal(key) ?? this.index.allGoals().find((x) => x.id === key);
+    if (!g) throw new Error('Goal not found');
+    return g;
+  }
+
+  /** The goal with a 🆔 on its line, so tasks can point at it. A goal typed by hand gets one here. */
+  private async goalWithId(key: string): Promise<Goal> {
+    const g = this.goalOrThrow(key);
+    const t = this.fresh(g.key);
+    if (t.id) return g;
+    const id = uniqueId('gol', (x) => this.index.snapshot.tasks.has(x), this.d.rng);
+    await this.updateTask(t.key, { id });
+    return this.goalOrThrow(id);
+  }
+
+  /**
+   * Plan work for a goal: one task on each of `dates`, or one that repeats from `start` on. Each task names
+   * the goal, so ticking it is what moves the goal along.
+   */
+  async planGoal(key: string, spec: { text?: string; dates?: IsoDate[]; recurrence?: string; start?: IsoDate; time?: TimeBlock; part?: DayPart; effortMinutes?: number }): Promise<number> {
+    let days = [...new Set(spec.dates ?? [])].sort();
+    let rule: Recurrence | undefined;
+    if (spec.recurrence) {
+      rule = parseRecurrence(spec.recurrence);
+      if (!rule.parsed) throw new Error(`Not a repeat Helm knows: “${spec.recurrence}”. Try “every week on monday” or “every month on the 10th, 24th”`);
+      const from = spec.start ?? days[0] ?? this.today;
+      const first = occursOn(rule, from, from) ? from : nextOccurrence(rule, from, from);
+      if (!first) throw new Error(`“${spec.recurrence}” never comes round`);
+      days = [first];
+    }
+    if (days.length === 0) throw new Error('Pick at least one day');
+    if (days.length > 60) throw new Error('That is more than 60 days at once: use a repeat instead');
+    if (days[0]! < this.today) throw new Error('That day has passed: pick today or later');
+    const g = await this.goalWithId(key);
+    const text = spec.text?.trim() || goalTaskText(g.text);
+    for (const date of days) {
+      await this.addTask({
+        text, date, ...(spec.part ? { part: spec.part } : {}),
+        fields: { goalId: g.id, ...(rule ? { recurrence: rule } : {}), ...(spec.time ? { time: spec.time } : {}), ...(spec.effortMinutes ? { effortMinutes: spec.effortMinutes } : {}) },
+      });
+    }
+    return days.length;
+  }
+
+  /**
+   * Count a goal once more on a day: a ticked line in that day's note. Doing it again the same day counts up
+   * the same line (`Songs singing ×2`) instead of adding another. `by: -1` takes one off again.
+   */
+  async logGoal(key: string, date: IsoDate, opts: { by?: 1 | -1; text?: string } = {}): Promise<void> {
+    const found = this.goalOrThrow(key);
+    const period = parsePeriod(found.periodKey);
+    if (period && !periodContains(period, date)) throw new Error(`${date} is not in ${period.label}, so it would not count`);
+    if (date > this.today) throw new Error('That day is still to come: plan it instead');
+    const text = opts.text?.trim() || goalTaskText(found.text);
+    const line = tallyLineOn(this.index.snapshot, found, date, text);
+    const n = line ? splitItemCount(line.text).count : 0;
+    if (opts.by === -1) {
+      if (!line) throw new Error('Nothing was logged for it on that day');
+      if (n <= 1) await this.deleteTask(line.key); else await this.updateTask(line.key, { text: itemLineText(text, n - 1) });
+      return;
+    }
+    if (line) { await this.updateTask(line.key, { text: itemLineText(text, n + 1) }); return; }
+    const g = await this.goalWithId(key);
+    await this.addTask({ text, date, fields: { goalId: g.id, status: 'done', marker: STATUS_MARKER.done, done: date } });
+  }
+
+  /** Not before / by: written on the goal's own line. `null` takes a date off. */
+  async setGoalDates(key: string, dates: { start?: IsoDate | null; due?: IsoDate | null }): Promise<void> {
+    const patch: Partial<TaskLine> = {};
+    if (dates.start !== undefined) patch.start = dates.start ?? undefined;
+    if (dates.due !== undefined) patch.due = dates.due ?? undefined;
+    await this.updateTask(this.goalOrThrow(key).key, patch);
+  }
+
+  /** Let a habit keep the score of a daily goal, or (null) no longer. */
+  async setGoalHabit(key: string, habitId: string | null): Promise<void> {
+    if (habitId !== null && !this.index.snapshot.habits.has(habitId)) throw new Error('Habit not found');
+    await this.updateTask(this.goalOrThrow(key).key, { habitId: habitId ?? undefined });
+  }
+
+  /** Make the habit for a daily goal and link it. It starts with the goal, or with its year when that is still to come. */
+  async habitForGoal(key: string): Promise<string> {
+    const g = this.goalOrThrow(key);
+    const start = [this.today, g.start ?? parsePeriod(g.periodKey)?.start ?? this.today].sort().pop()!;
+    const id = await this.createHabit({ title: goalHabitTitle(g.text), schedule: 'every day', start });
+    await this.setGoalHabit(g.key, id);
     return id;
+  }
+
+  /** Count a task towards a goal, or (null) no longer. */
+  async setTaskGoal(taskKey: string, goalKey: string | null): Promise<void> {
+    const goalId = goalKey === null ? undefined : (await this.goalWithId(goalKey)).id;
+    await this.updateTask(taskKey, { goalId });
   }
 
   /** Bind a project to a goal (and to the goal's period when the project has none). */

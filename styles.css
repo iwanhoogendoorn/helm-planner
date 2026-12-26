@@ -19,7 +19,7 @@
 .helm-tablist { display: contents; }
 .helm-root :focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 @keyframes helm-pulse { 50% { opacity: 0.4; } }
-@container (max-width: 520px) { .helm-tab-label { display: none; } .helm-day-title { min-width: 0; padding: 2px 6px; } .helm-day-nav .helm-day-title, .helm-cal-gridhead .helm-day-title { width: 9.5em; } .helm-day-title-sub { display: none; } .helm-day-actions .helm-btn span { display: none; } .helm-capacity-label { font-size: var(--font-ui-smaller); } }
+@container (max-width: 520px) { .helm-tab-label { display: none; } .helm-day-title { min-width: 0; padding: 2px 6px; } .helm-day-nav .helm-day-title, .helm-cal-gridhead .helm-day-title { width: 9.5em; } .helm-day-title-sub { display: none; } .helm-day-actions .helm-btn span:not(.helm-icon) { display: none; } .helm-capacity-label { font-size: var(--font-ui-smaller); } }
 
 /* Buttons */
 .helm-btn { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-ui-small); padding: 4px 10px; height: auto; line-height: 1.4; }
@@ -1449,3 +1449,76 @@ button.helm-subhabit-summary.is-met { color: var(--text-normal); }
 .helm-cal-event.is-compact.has-steps .helm-cal-steps { flex: 0 0 100%; margin: 1px 0 0 19px; }
 .helm-cal-event.is-compact.has-steps .helm-cal-event-title { white-space: nowrap; }
 .helm-month-item .helm-cal-steps-chip { margin-left: 4px; }
+
+/* Goals: the year on a page */
+.helm-chip.goal { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; background: rgba(var(--color-purple-rgb), 0.14); color: var(--color-purple); }
+.helm-chip.goal .svg-icon { width: 11px; height: 11px; }
+.helm-goal-tile .helm-progress { width: 100%; margin-top: 6px; }
+.helm-goal-year { width: 100%; min-width: 620px; border-collapse: separate; border-spacing: 2px; font-size: var(--font-ui-smaller); }
+.helm-goal-year th[scope="row"] { text-align: left; font-weight: 600; white-space: nowrap; padding-right: 10px; }
+.helm-goal-year th, .helm-goal-year td { padding: 0; }
+.helm-goal-year button.helm-goal-month { width: 100%; height: auto; padding: 3px 0; background: transparent; box-shadow: none; color: var(--text-muted); font-size: inherit; cursor: pointer; }
+.helm-goal-year button.helm-goal-month:hover { color: var(--text-normal); }
+.helm-goal-year th.is-current .helm-goal-month { color: var(--text-accent); font-weight: 700; }
+.helm-goal-year th.is-selected .helm-goal-month { color: var(--text-normal); font-weight: 700; box-shadow: inset 0 -2px 0 var(--interactive-accent); border-radius: 0; }
+.helm-goal-year .helm-goal-cell { width: 100%; height: 26px; }
+.helm-goal-cell { --fill: 0%; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: color-mix(in srgb, var(--color-green) calc(var(--fill) * 0.42), var(--background-modifier-border)); font-variant-numeric: tabular-nums; color: var(--text-normal); }
+.helm-goal-cell.is-idle { background: var(--background-secondary); color: var(--text-faint); }
+.helm-goal-cell.is-full { font-weight: 700; }
+.helm-goal-strip { display: grid; grid-template-columns: repeat(12, 17px); gap: 2px; }
+.helm-goal-strip .helm-goal-cell { height: 17px; font-size: 10px; }
+.helm-goal-strip .is-before { background: transparent; box-shadow: inset 0 0 0 1px var(--background-modifier-border); }
+.helm-goal-strip .is-planned { box-shadow: inset 0 -2px 0 var(--interactive-accent); }
+.helm-goal-strip .is-selected { outline: 2px solid var(--interactive-accent); outline-offset: 0; }
+.helm-goal-months { display: flex; margin: 2px 6px 8px; }
+.helm-goal-months .helm-seg { flex: 1; padding: 3px 0; }
+.helm-goal-months .helm-seg.is-current:not(.is-active) { color: var(--text-accent); font-weight: 700; }
+.helm-goal-row { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: var(--radius-s); }
+.helm-goal-row + .helm-goal-row { border-top: 1px solid var(--background-modifier-border); }
+.helm-goal-row:hover { background: var(--background-modifier-hover); }
+.helm-goal-lead { flex: none; min-width: 22px; display: flex; justify-content: center; }
+.helm-goal-row.is-month .helm-goal-lead { min-width: 42px; }
+.helm-goal-mark { display: inline-flex; color: var(--text-faint); }
+.helm-goal-mark .svg-icon { width: 15px; height: 15px; }
+.helm-goal-count { min-width: 40px; padding: 2px 6px; border-radius: 10px; text-align: center; font-size: var(--font-ui-smaller); font-weight: 600; font-variant-numeric: tabular-nums; background: var(--background-modifier-border); }
+.helm-goal-count.is-full { background: rgba(var(--color-green-rgb), 0.18); color: var(--color-green); }
+.helm-goal-body { flex: 1; min-width: 0; }
+.helm-goal-name { cursor: pointer; overflow-wrap: anywhere; }
+.helm-goal-row.is-done .helm-goal-name, .helm-goal-row.is-cancelled .helm-goal-name { color: var(--text-muted); text-decoration: line-through; }
+.helm-goal-row .helm-chip.habit, .helm-goal-row .helm-chip.project { cursor: pointer; }
+.helm-goal-row button.helm-goal-task { height: auto; border: none; box-shadow: none; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.helm-goal-task .svg-icon { width: 11px; height: 11px; }
+.helm-goal-row button.helm-goal-link { height: 22px; padding: 0 8px; font-size: var(--font-ui-smaller); }
+.helm-goal-side { flex: none; }
+.helm-goal-bar { display: flex; align-items: center; gap: 8px; width: 140px; }
+.helm-goal-bar .helm-progress { flex: 1; }
+.helm-goal-actions { flex: none; display: flex; align-items: center; gap: 4px; }
+.helm-goal-none { padding: 4px 6px; }
+@container (max-width: 760px) {
+  .helm-goal-row { flex-wrap: wrap; }
+  .helm-goal-row .helm-goal-side { order: 5; flex-basis: 100%; padding-left: 32px; }
+  .helm-goal-row.is-month .helm-goal-side { padding-left: 52px; }
+}
+@container (max-width: 520px) {
+  .helm-goal-plan span:not(.helm-icon) { display: none; }
+  .helm-goal-row.is-month .helm-goal-side, .helm-goal-row .helm-goal-side { padding-left: 0; }
+  .helm-goals-filter { flex-wrap: wrap; }
+}
+/* Planning a goal */
+.helm-plan-goal .helm-goal-plan-title { font-weight: 600; margin-bottom: 10px; }
+.helm-plan-goal > .helm-segmented { display: flex; width: fit-content; margin-bottom: 12px; }
+.helm-plan-goal .helm-field { margin-bottom: 8px; }
+.helm-goal-cal-head { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.helm-goal-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin: 6px 0 12px; }
+.helm-goal-cal-wd { text-align: center; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.helm-goal-cal-grid button.helm-goal-cal-day { height: 32px; padding: 0; border: none; box-shadow: none; background: var(--background-secondary); font-variant-numeric: tabular-nums; position: relative; cursor: pointer; }
+.helm-goal-cal-grid button.helm-goal-cal-day:hover:not(:disabled) { background: var(--background-modifier-hover); }
+.helm-goal-cal-grid button.helm-goal-cal-day:disabled { opacity: 0.35; cursor: default; }
+.helm-goal-cal-grid button.helm-goal-cal-day.is-today { color: var(--text-accent); font-weight: 700; }
+.helm-goal-cal-grid button.helm-goal-cal-day.is-picked { background: var(--interactive-accent); color: var(--text-on-accent); font-weight: 700; }
+.helm-goal-cal-day.is-taken::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--color-green); }
+.helm-goal-daypick { display: grid; gap: 4px; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 4px 0 8px; }
+.helm-goal-daypick .helm-tag-toggle { padding: 0; }
+.helm-goal-repeat { margin-bottom: 12px; }
+.helm-paste-goals-input { width: 100%; font-family: var(--font-monospace); font-size: var(--font-ui-small); resize: vertical; }
+.helm-paste-goals-preview { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; min-height: 22px; }

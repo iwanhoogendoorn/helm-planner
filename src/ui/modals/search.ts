@@ -19,7 +19,7 @@ let lastQuery = '';
 /** Where a hit lives: the plugin view when it has a home there, else the note. */
 export function openHit(ctx: UiContext, hit: SearchHit): void {
   if (hit.kind === 'project' && hit.project) { ctx.navigate('projects', { projectId: hit.project.id }); return; }
-  if (hit.kind === 'goal' && hit.goal) { ctx.navigate('horizons', { periodKey: hit.goal.periodKey }); return; }
+  if (hit.kind === 'goal' && hit.goal) { ctx.navigate(/^\d{4}$/.test(hit.goal.periodKey) ? 'goals' : 'horizons', { periodKey: hit.goal.periodKey }); return; }
   void ctx.openFile(hit.path, hit.line);
 }
 

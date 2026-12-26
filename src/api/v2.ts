@@ -8,7 +8,7 @@
 import { DAY_PICTURE_KINDS, type DayPictureKind } from '../core/dayPictures';
 import type { ApiRequest, ApiResponse } from './routes';
 import { asRecord, bad, day, findTask, has, isHhmm, made, missing, notAllowed, num, ok, PARTS, str, strList, tagList } from './routes';
-import { candidateJson, dayItemJson, daybookJson, goalJson, habitItemsJson, habitJson, horizonPeriodJson, layoutJson, periodJson, refOf, taskJson, type Ctx } from './json';
+import { candidateJson, dayItemJson, daybookJson, goalBoardJson, goalJson, habitItemsJson, habitJson, horizonPeriodJson, layoutJson, periodJson, refOf, taskJson, type Ctx } from './json';
 import { addDays, diffDays, isIsoDate } from '../core/dates';
 import type { DayPart } from '../core/dailyNote';
 import { HABIT_COLORS, HABIT_PARTS, type Goal, type Habit, type HabitColor, type HabitPart, type IsoDate, type Task } from '../core/types';
@@ -25,6 +25,8 @@ import { review, reviewChecklist } from '../data/planner';
 import { computeStats, filterOptions, STATS_SOURCES, type DashboardStats, type StatsFilter, type StatsSource } from '../data/stats';
 import { parseQuery, search, startingPoints } from '../data/search';
 import { parseCapture } from '../core/nlp';
+import { parseGoalList } from '../core/goals';
+import { defaultGoalYear, goalBoard, goalsInPlay, rollUpGoals } from '../data/goalBoard';
 import { captureDestination, captureFields } from '../data/capture';
 import { addLinkToText, linksIn, normaliseLink } from '../core/links';
 import { attachmentsJson, healthOf, hitJson, projectJson, targetOfTask } from './json';
@@ -250,6 +252,21 @@ async function route(parts: string[], method: string, req: ApiRequest, d: Ctx): 
   }
 
   if (head === 'goals') {
+    if (ref === 'board' && method === 'GET' && sub === undefined) {
+      const year = req.query['year'] === undefined ? defaultGoalYear(d.index.snapshot, d.today()) : Number(req.query['year']);
+      if (!Number.isInteger(year) || year < 1970 || year > 2200) return bad('year must be a four-digit year');
+      return ok(boardJson(year, d));
+    }
+    if (ref === 'import' && method === 'POST' && sub === undefined) {
+      const period = parsePeriod(str(body['periodKey']) ?? str(body['year']) ?? (num(body['year']) !== undefined ? String(num(body['year'])) : undefined));
+      if (!period || period.kind !== 'year') return bad('periodKey must be a year like 2027');
+      // Many lines, so not `str`, which refuses line breaks. Other control characters have no place in a note.
+      const text = typeof body['text'] === 'string' ? body['text'].replace(/[^\S\n]/g, ' ').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '') : '';
+      if (parseGoalList(text).length === 0) return bad('No goals in that text: put one on each line');
+      const r = await d.mutations.importGoals(period.key, text);
+      return made({ ...r, board: boardJson(period.year, d), written: d.written() });
+    }
+    if (ref !== undefined && (sub === 'plan' || sub === 'log' || sub === 'habit') && method === 'POST') return goalAction(ref, sub, body, d);
     if (method === 'GET' && ref === undefined) {
       const key = req.query['period'];
       const goals = d.index.allGoals().filter((g) => !key || g.periodKey === parsePeriod(key)?.key).sort((a, b) => a.periodKey.localeCompare(b.periodKey) || a.line - b.line);
@@ -260,7 +277,7 @@ async function route(parts: string[], method: string, req: ApiRequest, d: Ctx): 
       const text = str(body['text']);
       if (!periodKey || !parsePeriod(periodKey)) return bad('periodKey must be a period like 2026, 2026-Q3, 2026-09 or 2026-W37');
       if (!text) return bad('A goal needs text');
-      const id = await d.mutations.addGoal(parsePeriod(periodKey)!.key, text);
+      const id = await d.mutations.addGoal(parsePeriod(periodKey)!.key, text, str(body['group']));
       const g = findGoal(id, d);
       return made({ goal: g ? goalJson(g, d) : { id }, written: d.written() });
     }
@@ -274,7 +291,14 @@ async function route(parts: string[], method: string, req: ApiRequest, d: Ctx): 
         await d.mutations.setStatus(g.key, st as 'todo' | 'done' | 'cancelled');
         touched = true;
       }
-      if (str(body['text'])) { await d.mutations.updateTask(g.key, { text: str(body['text'])! }); touched = true; }
+      const dates: { start?: IsoDate | null; due?: IsoDate | null } = {};
+      for (const k of ['start', 'due'] as const) {
+        if (!has(body, k)) continue;
+        if (body[k] !== null && !day(body[k])) return bad(`${k} must be a date like 2027-03-01, or null to take it off`);
+        dates[k] = body[k] === null ? null : day(body[k])!;
+      }
+      if (Object.keys(dates).length > 0) { await d.mutations.setGoalDates(g.key, dates); touched = true; }
+      if (str(body['text'])) { await d.mutations.updateTask((findGoal(g.id, d) ?? g).key, { text: str(body['text'])! }); touched = true; }
       if (!touched) return bad('Nothing to change');
       const after = findGoal(g.id, d) ?? findGoal(g.key, d);
       return ok({ goal: after ? goalJson(after, d) : null, written: d.written() });
@@ -298,7 +322,7 @@ async function route(parts: string[], method: string, req: ApiRequest, d: Ctx): 
       attention: r.attention.map((h) => projectJson(h.project, d, { health: true })),
       activeCount: r.activeCount, staleCount: r.staleCount, noNextActionCount: r.noNextActionCount, throughput: r.throughput,
       checklist: reviewChecklist(r),
-      goalsInPlay: (['month', 'quarter', 'year'] as const).map((k) => periodOf(d.today(), k)).flatMap((per) => d.index.allGoals().filter((g) => g.periodKey === per.key).map((g) => goalJson(g, d))),
+      goalsInPlay: goalsInPlay(d.index.snapshot, d.today(), d.settings()).map((g) => goalJson(g, d)),
     });
   }
 
@@ -517,6 +541,49 @@ function statsRoute(q: Record<string, string>, d: Ctx): ApiResponse {
   return ok(statsJson(computeStats(d.index.snapshot, filter, today, d.settings()), d));
 }
 
+function boardJson(year: number, d: Ctx): Record<string, unknown> {
+  return goalBoardJson(goalBoard(d.index.snapshot, year, d.today(), d.settings()), d);
+}
+
+/** `POST /goals/:id/plan | log | habit`: each answers with the year's board as it is afterwards. */
+async function goalAction(ref: string, action: 'plan' | 'log' | 'habit', body: Record<string, unknown>, d: Ctx): Promise<ApiResponse> {
+  const g = findGoal(ref, d);
+  if (!g) return missing(`No goal ${ref}`);
+  const extra: Record<string, unknown> = {};
+  try {
+    if (action === 'plan') {
+      const dates = strList(body['dates'], 'dates');
+      if (dates.some((x) => !isIsoDate(x))) return bad('dates must be dates like 2027-01-10');
+      if (has(body, 'start') && !day(body['start'])) return bad('start must be a date like 2027-01-10');
+      const time = str(body['time']), timeEnd = str(body['timeEnd']), part = str(body['part']);
+      if ((time && !isHhmm(time)) || (timeEnd && !isHhmm(timeEnd))) return bad('time and timeEnd must be HH:MM');
+      if (part && !PARTS.includes(part as DayPart)) return bad(`part must be one of ${PARTS.join(', ')}`);
+      const minutes = num(body['effortMinutes']);
+      if (has(body, 'effortMinutes') && body['effortMinutes'] !== null && (minutes === undefined || minutes <= 0)) return bad('effortMinutes must be a positive number');
+      extra['planned'] = await d.mutations.planGoal(g.key, {
+        dates, ...(str(body['text']) ? { text: str(body['text'])! } : {}), ...(str(body['recurrence']) ? { recurrence: str(body['recurrence'])! } : {}), ...(day(body['start']) ? { start: day(body['start'])! } : {}),
+        ...(time ? { time: { start: time, ...(timeEnd ? { end: timeEnd } : {}) } } : {}), ...(part ? { part: part as DayPart } : {}), ...(minutes ? { effortMinutes: minutes } : {}),
+      });
+    } else if (action === 'log') {
+      if (has(body, 'date') && !day(body['date'])) return bad('date must be a date like 2027-01-10');
+      const by = num(body['by']) ?? 1;
+      if (by !== 1 && by !== -1) return bad('by must be 1 or -1');
+      await d.mutations.logGoal(g.key, day(body['date']) ?? d.today(), { by, ...(str(body['text']) ? { text: str(body['text'])! } : {}) });
+    } else if (body['create'] === true) {
+      extra['habitId'] = await d.mutations.habitForGoal(g.key);
+    } else {
+      if (!has(body, 'habitId')) return bad('Send habitId: "hab-…" to link, null to unlink, or create: true');
+      const id = body['habitId'] === null ? null : str(body['habitId']);
+      if (id === undefined) return bad('habitId must be a habit id or null');
+      await d.mutations.setGoalHabit(g.key, id);
+      extra['habitId'] = id;
+    }
+  } catch (e) {
+    return bad(e instanceof Error ? e.message : String(e));
+  }
+  return ok({ ...extra, board: boardJson(Number(g.periodKey.slice(0, 4)), d), written: d.written() });
+}
+
 /** DashboardStats on the wire: every task list becomes refs, projects/habits/goals become summaries. */
 export function statsJson(st: DashboardStats, d: Ctx): Record<string, unknown> {
   const refs = (ts: Task[]): string[] => ts.map(refOf);
@@ -534,6 +601,7 @@ export function statsJson(st: DashboardStats, d: Ctx): Record<string, unknown> {
     byArea: series(st.byArea), byTag: series(st.byTag), ageBuckets: series(st.ageBuckets),
     habits: st.habits.map((h) => ({ id: h.habit.id, title: h.habit.title, icon: h.habit.icon ?? null, color: h.habit.color ?? null, rate: h.rate, streak: h.streak, scheduled: h.scheduled, done: h.done })),
     goals: st.goals.map((g) => ({ id: g.goal.id, text: g.goal.text, periodKey: g.goal.periodKey, status: g.goal.status, progress: g.progress, projects: g.projects })),
+    goalLists: rollUpGoals(st.goals).map((g) => ({ key: g.key, label: g.label, periodKey: g.periodKey, progress: g.progress, count: g.count })),
     streak: st.streak,
     ...(d.index.ready ? {} : { partial: true }),
   };

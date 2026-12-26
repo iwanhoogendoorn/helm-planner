@@ -1,4 +1,5 @@
 /** One task line as a row: checkbox, text, chips, quick actions. */
+import { goalTaskText } from '../core/goals';
 import type { IsoDate, Task } from '../core/types';
 import { humanDate, minutesToHuman } from '../core/dates';
 import { formatRecurrence } from '../core/recurrence';
@@ -175,6 +176,13 @@ export function taskRow(ctx: UiContext, t: Task, opts: RowOptions = {}): HTMLEle
   // A subtask can be planned for a day of its own while staying in its task's list.
   else if (t.depth > 0 && t.scheduled && t.scheduled !== t.noteDate) meta.appendChild(chip(`→ ${humanDate(t.scheduled, today)}`, 'scheduled', `This step is planned for ${t.scheduled}; its task stays where it is`));
   if (t.origin === 'daily' && t.noteDate && t.due && t.due > t.noteDate && open) meta.appendChild(chip(`in ${humanDate(t.noteDate, today)}'s note`, 'note', 'Dated later than the note it sits in — Helm moves it to the right note'));
+  const goal = t.goalId ? ctx.index.goal(t.goalId) : undefined;
+  if (goal) {
+    const c = chip(shortLabel(plainLabel(goalTaskText(goal.text)), 28), 'goal', `Counts toward ${goal.text}`);
+    c.prepend(icon('target'));
+    c.addEventListener('click', (ev) => { ev.stopPropagation(); ctx.navigate(/^\d{4}$/.test(goal.periodKey) ? 'goals' : 'horizons', { periodKey: goal.periodKey }); });
+    meta.appendChild(c);
+  }
   if (t.effortMinutes !== undefined) meta.appendChild(chip(minutesToHuman(t.effortMinutes), 'effort'));
   if (t.progress !== undefined && open) meta.appendChild(chip(`${t.progress}%`, 'progress', `${t.progress}% of the way — right-click the box to change it`));
   if (t.recurrence) meta.appendChild(chip(formatRecurrence(t.recurrence), 'recurrence', t.recurrence.parsed ? '' : 'Unrecognised rule'));

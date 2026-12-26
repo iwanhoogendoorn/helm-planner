@@ -32,13 +32,15 @@ followed by `[x]` is a task line.
 | `⏱️ 1h30m` | effort estimate (Helm extension) |
 | `🔗 [[Note]]` | this line mirrors a task in *Note* (Helm extension) |
 | `[moved from:: YYYY-MM-DD HH:MM - HH:MM]` | one turn of a repeating task moved on its own: the day (and time) it stands for in the series (Helm extension, a Dataview-style inline field) |
+| `[goal:: gol-xxxxxx]` | this task counts toward that goal (Helm extension, inline field; carried to the next turn of a repeating task) |
+| `[habit:: hab-xxxxxx]` | on a daily goal: the habit that keeps its score (Helm extension, inline field) |
 
 A leading `HH:MM` or `HH:MM - HH:MM:` in the text is a **time block**.
 
 Text is everything before the first *usable* symbol (a symbol whose value
 parses). Anything unrecognised after that is kept verbatim and re-emitted.
 Untouched lines round-trip byte for byte. Lines Helm rewrites use the
-canonical order: text · `[moved from:: …]` · 🆔 · ➕ · 🛫 · ⏳ · 📅 · priority · 🔁 · ⛔ · 🔗 · ⏱️ ·
+canonical order: text · `[moved from:: …]` · `[goal:: …]` · `[habit:: …]` · 🆔 · ➕ · 🛫 · ⏳ · 📅 · priority · 🔁 · ⛔ · 🔗 · ⏱️ ·
 unknown tokens · ✅/❌.
 
 **Moving one turn of a repeating task** never moves the series. When an open
@@ -249,6 +251,31 @@ default; `Objectives` / `OKRs` also recognised) of a periodic note:
 
 Status follows the checkbox (`[x]` = achieved). Id prefix `gol-`. Everything
 else in a periodic note is ignored by Helm.
+
+**Lists in a yearly note.** Sub-headings under the goals heading sort the year:
+
+```markdown
+## Goals
+### Every day
+- [ ] Learn the guitar 30 min per day [habit:: hab-guitar] 🆔 gol-aaaaaa
+### Every month
+- [ ] 2 x Songs on the piano 🆔 gol-bbbbbb
+### This year
+- [ ] Pass the exam 🆔 gol-cccccc 🛫 2027-03-01 📅 2027-09-30
+### Travel
+- [ ] London 🆔 gol-dddddd
+```
+
+`Every day` (also `Day`, `Daily`) and `Every month` (`Month`, `Monthly`) set
+how often a goal counts; `This year` (`Year`, `Yearly`) and lines under no
+sub-heading are goals for the year; any other sub-heading is a list of its own.
+`🛫` and `📅` on a goal are its start and target date.
+
+- A **daily** goal is scored by its `[habit:: …]`: days done of days due.
+- A **monthly** goal counts its done tasks per month against the `N x` in its
+  text (1 without one). `Text ×3` on a task counts for three.
+- A goal **for the year** is done when its line is ticked. Until then it moves
+  with its linked tasks and projects.
 
 **Project binding** — frontmatter on the project note:
 

@@ -4,6 +4,7 @@
  */
 import type { Goal, HelmSettings, IsoDate, Project, ProjectStatus, Snapshot, Task } from '../core/types';
 import { parsePeriod, periodContains, periodsOfYear, periodWithin, type Period } from '../core/periods';
+import { goalNumbers } from './goals';
 import { addDays, diffDays, startOfWeek } from '../core/dates';
 import { isTerminal, priorityRank } from '../core/taskLine';
 import { nextOccurrence } from '../core/recurrence';
@@ -458,7 +459,7 @@ export function inboxItems(snap: Snapshot): { inbox: Task[]; loose: Map<string, 
 export interface HorizonGoal {
   goal: Goal;
   projects: ProjectHealth[];
-  /** 0..1 — from linked projects' tasks, else from the goal's own checkbox. */
+  /** 0..1 — a daily goal's rate so far, a monthly one's share of the year, else linked tasks and projects, or its own checkbox. */
   progress: number;
   taskTotal: number;
   taskDone: number;
@@ -481,8 +482,17 @@ export interface Horizons { year: HorizonPeriod; quarters: HorizonPeriod[]; mont
 
 export function goalProgress(snap: Snapshot, g: Goal, today: IsoDate, settings: HelmSettings): HorizonGoal {
   const projects = g.projectIds.map((id) => snap.projects.get(id)).filter((p): p is Project => p !== undefined).map((p) => projectHealth(snap, p, today, settings));
-  const taskTotal = projects.reduce((s, h) => s + h.total, 0);
-  const taskDone = projects.reduce((s, h) => s + h.done, 0);
+  const own = goalNumbers(snap, g, today);
+  if (g.cadence !== 'once') {
+    const share = own.target > 0 ? Math.min(1, own.done / own.target) : 0;
+    return { goal: g, projects, progress: g.status === 'done' ? 1 : share, taskTotal: own.target, taskDone: own.done };
+  }
+  // A goal that asks for a number is counted against it. Otherwise its tasks and projects are the work; one
+  // that repeats has no end, so it says you are at it but never how far along.
+  const counted = g.target > 1;
+  const steps = own.tasks.filter((t) => !t.recurrence && t.status !== 'cancelled' && t.status !== 'forwarded');
+  const taskTotal = projects.reduce((s, h) => s + h.total, 0) + (counted ? g.target : steps.length);
+  const taskDone = projects.reduce((s, h) => s + h.done, 0) + (counted ? Math.min(own.done, g.target) : steps.filter((t) => t.status === 'done').length);
   const progress = g.status === 'done' ? 1 : taskTotal > 0 ? taskDone / taskTotal : 0;
   return { goal: g, projects, progress, taskTotal, taskDone };
 }
@@ -536,4 +546,13 @@ export function followUpsOf(snap: Snapshot, t: Task): Task[] {
 export function followsOf(snap: Snapshot, t: Task): Task | undefined {
   for (const id of t.blockedBy) { const src = [...snap.tasks.values()].find((x) => x.id === id && x.origin !== 'daily-mirror'); if (src) return src; }
   return undefined;
+}
+
+/** Where a goal stands, in a few words: finished tasks, times this month, days kept, or that nothing is planned yet. */
+export function goalHint(g: HorizonGoal): string {
+  const pct = `${Math.round(g.progress * 100)}%`;
+  if (g.goal.status === 'done') return 'achieved';
+  if (g.goal.cadence === 'day') return g.taskTotal > 0 ? `${g.taskDone} of ${g.taskTotal} days · ${pct}` : 'no days counted yet';
+  if (g.goal.cadence === 'month') return g.taskTotal > 0 ? `${g.taskDone} of ${g.taskTotal} this year · ${pct}` : 'nothing counted yet';
+  return g.taskTotal > 0 ? `${g.taskDone}/${g.taskTotal} tasks · ${pct}` : g.projects.length > 0 ? 'its project has no tasks yet' : 'nothing planned yet';
 }

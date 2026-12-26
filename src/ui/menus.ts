@@ -2,7 +2,7 @@
 import { linkedNoteOf } from '../core/label';
 import { projectSongNote } from './songNote';
 import { FuzzySuggestModal, Menu } from 'obsidian';
-import type { HelmSettings, IsoDate, Project, Task, TaskStatus } from '../core/types';
+import type { Goal, HelmSettings, IsoDate, Project, Task, TaskStatus } from '../core/types';
 import { addDays, humanDate, startOfWeek, WEEKDAY_NAMES, WEEKDAY_SHORT } from '../core/dates';
 import type { UiContext } from './context';
 import { addDrawingItems, targetForTask } from './drawings';
@@ -12,7 +12,8 @@ import { openFollowUp } from './modals/followUp';
 import { openSubtask } from './modals/subtask';
 import { openRecurringDelete } from './modals/deleteRecurring';
 import { openProjectForm } from './modals/projectForm';
-import { plainLabel } from '../core/label';
+import { plainLabel, shortLabel } from '../core/label';
+import { goalTaskText } from '../core/goals';
 import { formatRecurrence, parseRecurrence } from '../core/recurrence';
 import { REPEAT_PRESETS } from './fields';
 import { isOpen, nextOccurrenceOf } from '../data/planner';
@@ -250,6 +251,10 @@ export function taskMenu(ctx: UiContext, task: Task, ev: MouseEvent, opts: { onE
     addLinkItems(sub, ctx, task);
   });
   addProjectItems(menu, ctx, task);
+  if (task.origin !== 'goal' && task.origin !== 'daily-mirror' && ctx.index.allGoals().length > 0) {
+    const goal = task.goalId ? ctx.index.goal(task.goalId) : undefined;
+    menu.addItem((i) => i.setTitle(goal ? `Goal: ${shortLabel(goalTaskText(goal.text), 32)}…` : 'Count it toward a goal…').setIcon('target').onClick(() => pickGoal(ctx, (g) => void ctx.run('Goal', () => ctx.mutations.setTaskGoal(task.key, g?.key ?? null)), { none: goal !== undefined })));
+  }
   menu.addSeparator();
   menu.addItem((i) => i.setTitle('Open in note').setIcon('file-text').onClick(() => void ctx.openFile(task.path, task.line)));
   if (task.origin === 'daily-mirror' && task.mirrorOf) {
@@ -273,6 +278,22 @@ class ProjectPicker extends FuzzySuggestModal<{ project: Project; phaseId?: stri
   getItems(): { project: Project; phaseId?: string; label: string }[] { return this.items; }
   getItemText(item: { label: string }): string { return item.label; }
   onChooseItem(item: { project: Project; phaseId?: string }): void { this.onPick(item.project, item.phaseId); }
+}
+
+/** Pick a goal, or (for a task that has one) none. Daily goals are left out: their habit keeps the score. */
+class GoalPicker extends FuzzySuggestModal<Goal | null> {
+  constructor(ctx: UiContext, private items: (Goal | null)[], private onPick: (g: Goal | null) => void) { super(ctx.app); this.setPlaceholder('Which goal does it count toward?'); }
+  getItems(): (Goal | null)[] { return this.items; }
+  getItemText(g: Goal | null): string { return g ? `${plainLabel(goalTaskText(g.text))}  ·  ${g.group ? `${g.group}, ` : ''}${g.periodKey}` : 'No goal'; }
+  onChooseItem(g: Goal | null): void { this.onPick(g); }
+}
+
+export function pickGoal(ctx: UiContext, onPick: (g: Goal | null) => void, opts: { none?: boolean } = {}): void {
+  const year = ctx.today().slice(0, 4);
+  const goals = ctx.index.allGoals().filter((g) => g.cadence !== 'day' && g.status !== 'done' && g.status !== 'cancelled' && g.periodKey.slice(0, 4) >= year)
+    .sort((a, b) => a.periodKey.localeCompare(b.periodKey) || a.line - b.line);
+  if (goals.length === 0 && !opts.none) { ctx.notify('No open goals to pick from.'); return; }
+  new GoalPicker(ctx, [...(opts.none ? [null] : []), ...goals], onPick).open();
 }
 
 /** Pick any task in the vault. `exclude` keeps the ones already spoken for out of the list. */

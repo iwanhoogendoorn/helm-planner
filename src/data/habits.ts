@@ -150,6 +150,25 @@ export function habitStats(h: Habit, completions: HabitCompletion[], today: IsoD
   };
 }
 
+/**
+ * Due and done occurrences in each span, up to today. Today counts once it is done, so an unfinished
+ * morning never reads as a miss; a tick on an unscheduled day counts as due and done.
+ */
+export function habitTally(h: Habit, completions: HabitCompletion[], spans: { from: IsoDate; to: IsoDate }[], today: IsoDate): { due: number; done: number }[] {
+  const { occAt, stateOf } = dayStates(h, completions, today);
+  return spans.map(({ from, to }) => {
+    let due = 0, done = 0;
+    for (let d = from; d <= to && d <= today; d = addDays(d, 1)) {
+      const occ = occAt(d);
+      const n = occ.filter((p) => stateOf(d, p) === 'done').length;
+      const skipped = occ.filter((p) => stateOf(d, p) === 'skipped').length;
+      done += n;
+      due += !habitDue(h, d) || d === today ? n : occ.length - skipped;
+    }
+    return { due, done };
+  });
+}
+
 /** Where a day-level habit's line sits on `date` when it was moved into a part of the day just for that day. */
 export function dayPartOf(h: Habit, completions: HabitCompletion[], date: IsoDate): HabitPart | undefined {
   if (h.parts && h.parts.length > 0) return undefined;

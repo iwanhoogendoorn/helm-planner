@@ -4,7 +4,7 @@ import { openExportReport } from '../modals/exportReport';
 import { humanDate } from '../../core/dates';
 import { parsePeriod, periodOf, type Period } from '../../core/periods';
 import { yearPeriod } from '../../core/periods';
-import { horizons, type HorizonGoal, type HorizonPeriod, type ProjectHealth } from '../../data/planner';
+import { goalHint, horizons, type HorizonGoal, type HorizonPeriod, type ProjectHealth } from '../../data/planner';
 import { button, chip, empty, h, icon, iconButton, progressBar, richText, section } from '../dom';
 import type { UiContext } from '../context';
 import { wikilinkSuggest } from '../fields';
@@ -112,7 +112,7 @@ function periodDetail(ctx: UiContext, hp: HorizonPeriod, state: HorizonsState): 
   add.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && add.value.trim() !== '') { const v = add.value; add.value = ''; void ctx.run('Add goal', () => ctx.mutations.addGoal(p.key, v)); }
   });
-  wrap.appendChild(section('Goals', { count: hp.goals.length, store: state.collapsed, key: `goals:${p.key}` }, ...goalsBody, h('div', { cls: 'helm-quickadd' }, icon('target'), add)));
+  wrap.appendChild(section('Goals', { count: hp.goals.length, store: state.collapsed, key: `goals:${p.key}`, ...(p.kind === 'year' ? { actions: [button('Open Goals', { icon: 'target', title: 'The year on a page: lists, months and planning', onClick: () => ctx.navigate('goals', { periodKey: p.key }) })] } : {}) }, ...goalsBody, h('div', { cls: 'helm-quickadd' }, icon('target'), add)));
 
   // Projects bound here (exact) and within.
   const rows = hp.projectsWithin.map((hh) => projectRow(ctx, hh, p, today));
@@ -131,7 +131,7 @@ function goalRow(ctx: UiContext, g: HorizonGoal, hp: HorizonPeriod): HTMLElement
     h('button', { cls: ['helm-check', `mark-${goal.status}`], title: goal.status === 'done' ? 'Reopen' : 'Mark achieved', onClick: (ev) => { ev.stopPropagation(); void ctx.run('Goal', () => ctx.mutations.setStatus(goal.key, goal.status === 'done' ? 'todo' : 'done')); } }, goal.status === 'done' ? icon('check') : null),
     h('div', { cls: 'helm-goal-main', onClick: () => { if (task) openTaskEditor(ctx, task); } },
       h('div', { cls: 'helm-goal-text' }, richText(goal.text)),
-      h('div', { cls: 'helm-goal-progress' }, progressBar(g.progress, 'is-thin'), h('span', { cls: 'helm-hint', text: g.taskTotal > 0 ? `${g.taskDone}/${g.taskTotal} tasks · ${Math.round(g.progress * 100)}%` : goal.status === 'done' ? 'achieved' : 'no project linked yet' })),
+      h('div', { cls: 'helm-goal-progress' }, progressBar(g.progress, 'is-thin'), h('span', { cls: 'helm-hint', text: goalHint(g) })),
       h('div', { cls: 'helm-task-meta' }, ...g.projects.map((hh) => { const c = chip(hh.project.title, 'project', `${hh.done}/${hh.total} done`); c.addEventListener('click', (ev) => { ev.stopPropagation(); ctx.navigate('projects', { projectId: hh.project.id }); }); return c; })),
     ),
     h('div', { cls: 'helm-task-actions' },

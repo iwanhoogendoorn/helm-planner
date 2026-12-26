@@ -22,6 +22,10 @@ import type { SearchHit } from '../data/search';
 import type { DayLayout } from '../data/timegrid';
 import { eventColor } from '../core/eventColor';
 import type { ExternalCalendars } from '../data/external';
+import { goalMinutes, goalTaskText } from '../core/goals';
+import { yearPeriod } from '../core/periods';
+import { goalTaskDate, timesOf } from '../data/goals';
+import type { GoalBoard } from '../data/goalBoard';
 
 export interface ApiDeps {
   index: HelmIndex;
@@ -120,6 +124,8 @@ export function taskJson(t: Task, c: Ctx): Record<string, unknown> {
     context: taskContext(c.index, t),
     mirrorLink: t.mirrorLink ?? null,
     periodKey: t.periodKey ?? null,
+    // The goal it counts towards, since 1.68.0.
+    goalId: t.goalId ?? null,
   };
 }
 
@@ -286,6 +292,28 @@ export function goalJson(g: Goal, c: Ctx, hg?: HorizonGoal): Record<string, unkn
   return {
     id: g.id, key: g.key, text: g.text, title: plainLabel(g.text), periodKey: g.periodKey, status: g.status, path: g.path, line: g.line,
     projectIds: g.projectIds, progress: p.progress, taskTotal: p.taskTotal, taskDone: p.taskDone,
+    // Since 1.68.0: how often it counts, the list it is on, how many it asks for.
+    cadence: g.cadence, group: g.group ?? null, target: g.target, habitId: g.habitId ?? null, start: g.start ?? null, due: g.due ?? null, done: g.done ?? null,
+  };
+}
+
+/** The Goals page for one year. A task list is refs plus just enough to draw a row. */
+export function goalBoardJson(b: GoalBoard, c: Ctx): Record<string, unknown> {
+  const task = (t: Task): Record<string, unknown> => ({ ref: refOf(t), text: t.text, status: t.status, date: goalTaskDate(t) ?? null, time: t.time?.start ?? null, times: timesOf(t), recurrence: t.recurrence?.raw ?? null });
+  const habit = (h: Habit | undefined): Record<string, unknown> | null => (h ? { id: h.id, title: h.title, icon: h.icon ?? null, parts: h.parts ?? [] } : null);
+  return {
+    year: b.year, today: c.today(), focusMonth: b.focusMonth, startsIn: b.startsIn ?? null, elapsed: b.elapsed, totals: b.totals, months: b.months,
+    notePath: c.index.hasFile(c.index.periodicPath(yearPeriod(b.year))) ? c.index.periodicPath(yearPeriod(b.year)) : null,
+    lists: b.lists.map((l) => ({
+      key: l.key, title: l.title, cadence: l.cadence,
+      goals: l.rows.map((r) => ({
+        ...goalJson(r.goal, c, { goal: r.goal, projects: r.projects, progress: r.progress, taskTotal: r.target, taskDone: r.done }),
+        name: goalTaskText(r.goal.text), minutes: goalMinutes(r.goal.text) ?? null, state: r.state, doneCount: r.done, targetCount: r.target, months: r.months,
+        tasks: r.tasks.map(task), next: r.next ? refOf(r.next) : null,
+        projects: r.projects.map((p) => ({ id: p.project.id, title: p.project.title, done: p.done, total: p.total })),
+        habit: habit(r.habit), suggestedHabit: habit(r.suggestion), streak: r.streak, todayState: r.today,
+      })),
+    })),
   };
 }
 

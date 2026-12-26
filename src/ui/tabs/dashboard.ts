@@ -1,4 +1,5 @@
 /** Dashboard: filterable stats with charts you can click into. */
+import { rollUpGoals } from '../../data/goalBoard';
 import type { IsoDate, Task } from '../../core/types';
 import { openExportReport } from '../modals/exportReport';
 import { addDays, humanDate, minutesToHuman, startOfWeek, WEEKDAY_NAMES } from '../../core/dates';
@@ -184,8 +185,9 @@ export function renderDashboard(ctx: UiContext, root: HTMLElement, state: Dashbo
   if (s.habits.length > 0) root.appendChild(section('Habit consistency', { store, key: 'habits', count: s.habits.length },
     barChart(s.habits.map((hb) => ({ key: hb.habit.id, label: `${hb.habit.icon ? hb.habit.icon + ' ' : ''}${hb.habit.title}`, value: Math.round(hb.rate * 100), title: `${hb.habit.title}: ${hb.done}/${hb.scheduled} (${Math.round(hb.rate * 100)}%) · streak ${hb.streak}`, color: `var(--color-${habitColor(hb.habit)})` })), { horizontal: true }),
     h('div', { cls: 'helm-hint', text: 'Percent of scheduled days done in the range.' })));
-  if (s.goals.length > 0) root.appendChild(section('Goals', { store, key: 'goals', count: s.goals.length },
-    barChart(s.goals.map((g) => ({ key: g.goal.key, label: `${g.goal.periodKey} ${g.goal.text}`, value: Math.round(g.progress * 100), title: `${g.goal.text}: ${Math.round(g.progress * 100)}% · ${g.projects} project(s)`, color: g.goal.status === 'done' ? 'var(--color-green)' : undefined })), { horizontal: true, onClick: (k) => ctx.navigate('horizons', { periodKey: ctx.index.goal(k)?.periodKey ?? '' }) })));
+  const goalBars = rollUpGoals(s.goals);
+  if (s.goals.length > 0) root.appendChild(section('Goals', { store, key: 'goals', count: s.goals.length, actions: [button('Goals', { icon: 'target', onClick: () => ctx.navigate('goals') })] },
+    barChart(goalBars.map((g) => ({ key: g.key, label: g.label, value: Math.round(g.progress * 100), title: `${g.label}: ${Math.round(g.progress * 100)}%${g.count > 1 ? `, the average of ${g.count} goals` : ''}`, color: g.progress >= 1 ? 'var(--color-green)' : undefined })), { horizontal: true, onClick: (k) => { const key = goalBars.find((g) => g.key === k)?.periodKey ?? ''; ctx.navigate(/^\d{4}$/.test(key) ? 'goals' : 'horizons', { periodKey: key }); } })));
 
 }
 

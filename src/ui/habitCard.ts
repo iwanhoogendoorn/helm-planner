@@ -58,7 +58,7 @@ function ring(fraction: number, size = 30): SVGSVGElement {
 }
 
 /** Cycle a whole day: everything done → cleared; otherwise everything done. */
-async function toggleDay(ctx: UiContext, hb: Habit, date: IsoDate, state: HabitDayState): Promise<void> {
+export async function toggleHabitDay(ctx: UiContext, hb: Habit, date: IsoDate, state: HabitDayState): Promise<void> {
   const next: 'done' | 'missed' = state === 'done' ? 'missed' : 'done';
   for (const part of habitOccurrences(hb)) await ctx.mutations.setHabitState(hb.id, date, next, part, placeInNow(ctx, date));
 }
@@ -104,7 +104,7 @@ export function habitCard(ctx: UiContext, hb: Habit, date: IsoDate, opts: { acti
   const strip = h('div', { cls: 'helm-habit-week' }, ...week.map((c) => h('button', {
     cls: ['helm-habit-cell', `is-${c.state}`, c.date === today && 'is-today', c.date === date && 'is-viewing'],
     title: `${c.date}: ${c.state}${c.state === 'future' ? '' : ' — click to toggle the day'}`,
-    onClick: () => { if (c.state !== 'future') void ctx.run('Habit', () => toggleDay(ctx, hb, c.date, c.state)); },
+    onClick: () => { if (c.state !== 'future') void ctx.run('Habit', () => toggleHabitDay(ctx, hb, c.date, c.state)); },
   }, h('span', { cls: 'helm-habit-cell-label', text: c.label }))));
   const pills = attachPills(ctx, hb);
   const meta = h('div', { cls: 'helm-habit-meta' },
