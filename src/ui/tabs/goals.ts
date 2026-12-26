@@ -8,12 +8,12 @@ import type { Habit, Task } from '../../core/types';
 import { DAY_HEADING, MONTH_HEADING, REPEAT_HEADINGS, YEAR_HEADING, goalTaskText } from '../../core/goals';
 import { humanDate } from '../../core/dates';
 import { MONTH_NAMES } from '../../core/dates';
-import { monthPeriod, parsePeriod, periodOf, periodsIn, periodWithin, shiftPeriod, yearPeriod, type Period } from '../../core/periods';
+import { monthPeriod, parsePeriod, periodOf, periodsIn, shiftPeriod, yearPeriod, type Period } from '../../core/periods';
 import { plainLabel, shortLabel } from '../../core/label';
 import { formatRecurrence } from '../../core/recurrence';
 import { isOpen } from '../../data/planner';
 import { goalTaskDate, tallyLineOn, timesOf, type CellKind, type GoalCell } from '../../data/goals';
-import { defaultGoalYear, focusPeriod, goalBoard, type GoalBoard, type GoalList, type GoalRow } from '../../data/goalBoard';
+import { defaultGoalYear, focusPeriod, goalBoard, rollUp, turnIn, turnsIn, turnsOf, type GoalBoard, type GoalList, type GoalRow } from '../../data/goalBoard';
 import { button, chip, empty, h, icon, iconButton, progressBar, richText, section } from '../dom';
 import type { UiContext } from '../context';
 import { crumbBar } from '../crumbs';
@@ -130,12 +130,22 @@ export function renderGoals(ctx: UiContext, root: HTMLElement, state: GoalsState
     button('New list', { icon: 'list-plus', title: 'A list of its own, like Travel or Buy', onClick: () => newList(ctx, year) })));
   if (!lists.some((l) => l.key === 'year')) lists.unshift({ key: 'year', title: YEAR_HEADING, cadence: 'once', rows: [] });
   for (const l of lists) root.appendChild(listSection(ctx, b, l, state));
+  if (scope === 'year') rolledUp(ctx, root, b, period, state);
 }
 
 /* ── One week, month, quarter or half year ────────────────────────────── */
 
-const metIn = (l: GoalList, p: Period): number => l.rows.filter((r) => { const c = cellsOf(r).find((x) => x.key === p.key); return c !== undefined && c.target > 0 && c.done >= c.target; }).length;
-const cellsOf = (r: GoalRow): GoalCell[] => (r.goal.cadence === 'month' ? r.months : r.cells);
+const metIn = (l: Pick<GoalList, 'rows'>, p: Period): number => l.rows.filter((r) => { const c = turnIn(r, p); return c !== undefined && c.target > 0 && c.done >= c.target; }).length;
+const KIND_NAMES: Record<CellKind, string> = { half: 'Half years', quarter: 'Quarters', month: 'Months', week: 'Weeks' };
+
+/** The shorter periods inside this one, a section each: what is for one of them, then what comes back in each, added up. */
+function rolledUp(ctx: UiContext, root: HTMLElement, b: GoalBoard, p: Period, state: GoalsState): void {
+  for (const x of rollUp(b, p)) {
+    const done = x.placed.filter((r) => r.state === 'done').length + metIn({ rows: x.repeating }, p);
+    root.appendChild(section(`${KIND_NAMES[x.kind]} in ${p.label}`, { count: `${done}/${x.placed.length + x.repeating.length}`, store: state.collapsed, key: `in:${p.kind}:${x.kind}` },
+      ...x.placed.map((r) => onceRow(ctx, b, r, state)), ...x.repeating.map((r) => countRow(ctx, b, r, p, state))));
+  }
+}
 
 /** The period on screen: the one picked, as long as it is in the year on screen, else the one that matters now. */
 function shownPeriod(ctx: UiContext, b: GoalBoard, kind: CellKind, state: GoalsState): Period {
@@ -166,7 +176,6 @@ function renderPeriod(ctx: UiContext, root: HTMLElement, b: GoalBoard, kind: Cel
   const now = periodOf(ctx.today(), kind);
   const l = b.lists.find((x) => x.cadence === kind);
   const here = b.placed.find((x) => x.period.key === p.key)?.rows ?? [];
-  const inside = b.placed.filter((x) => x.period.key !== p.key && periodWithin(x.period, p)).flatMap((x) => x.rows);
   const left = p.end < ctx.today() ? here.filter((r) => r.state !== 'done' && r.state !== 'cancelled') : [];
   root.appendChild(periodNav(ctx, kind, p, state));
   root.appendChild(section(`For ${p.label}`, { count: `${here.filter((r) => r.state === 'done').length}/${here.length}`, store: state.collapsed, key: `for:${kind}`,
@@ -174,7 +183,7 @@ function renderPeriod(ctx: UiContext, root: HTMLElement, b: GoalBoard, kind: Cel
     ...here.map((r) => onceRow(ctx, b, r, state, p.key)), addRow(ctx, p.key, undefined, `Add a goal for ${p.label}…`)));
   root.appendChild(section(REPEAT_HEADINGS[kind], { count: l ? `${metIn(l, p)}/${l.rows.length} met` : 0, store: state.collapsed, key: kind },
     ...(l?.rows ?? []).map((r) => countRow(ctx, b, r, p, state)), addRow(ctx, b.year, REPEAT_HEADINGS[kind], `Add something for ${REPEAT_HEADINGS[kind].toLowerCase()}, like “2 x songs”…`)));
-  if (inside.length > 0) root.appendChild(section(`Shorter periods in ${p.label}`, { count: inside.length, store: state.collapsed, key: `in:${kind}` }, ...inside.map((r) => onceRow(ctx, b, r, state))));
+  rolledUp(ctx, root, b, p, state);
 }
 
 /* ── The year at a glance ────────────────────────────────────────────── */
@@ -212,9 +221,12 @@ function yearTable(ctx: UiContext, b: GoalBoard, month: number, state: GoalsStat
 }
 
 /** A goal's turns as small cells: its months, or the weeks around the one on screen, its quarters, its halves. */
-function cellStrip(r: GoalRow, selected?: string): HTMLElement {
-  let cells = r.goal.cadence === 'once' || r.goal.cadence === 'day' ? r.months : cellsOf(r);
-  if (cells.length > 12) { const i = Math.max(0, cells.findIndex((c) => c.key === selected)); const from = Math.max(0, Math.min(cells.length - 12, i - 8)); cells = cells.slice(from, from + 12); }
+function cellStrip(r: GoalRow, p?: Period): HTMLElement {
+  const selected = p?.key;
+  let cells = r.goal.cadence === 'once' || r.goal.cadence === 'day' ? r.months : turnsOf(r);
+  // On the page of a longer period, only the turns inside it.
+  if (p && !cells.some((c) => c.key === p.key)) cells = turnsIn(r, p);
+  if (cells.length > 12) { const on = cells.findIndex((c) => c.key === selected); const i = on >= 0 ? on : Math.max(0, cells.findIndex((c) => c.state === 'now')); const from = Math.max(0, Math.min(cells.length - 12, i - 8)); cells = cells.slice(from, from + 12); }
   const word = (m: GoalCell): string => {
     const p = parsePeriod(m.key)!;
     const name = p.kind === 'month' ? MONTH_NAMES[p.month! - 1]! : p.label;
@@ -269,7 +281,7 @@ function monthPicker(ctx: UiContext, b: GoalBoard, month: number, state: GoalsSt
 
 function countRow(ctx: UiContext, b: GoalBoard, r: GoalRow, p: Period, state: GoalsState): HTMLElement {
   const today = ctx.today();
-  const m: GoalCell = cellsOf(r).find((c) => c.key === p.key) ?? { key: p.key, state: 'before', done: 0, target: 0, planned: 0 };
+  const m: GoalCell = turnIn(r, p) ?? { key: p.key, state: 'before', done: 0, target: 0, planned: 0 };
   const full = m.target > 0 && m.done >= m.target;
   const badge = h('span', { cls: ['helm-goal-count', full && 'is-full'], text: m.target ? `${m.done}/${m.target}` : '–', title: `${p.kind === 'month' ? MONTH_NAMES[p.month! - 1] : p.label}: ${m.done} of ${m.target}` });
   const meta = h('div', { cls: 'helm-task-meta' }, ...taskChips(ctx, r.tasks.filter((t) => { const d = goalTaskDate(t); return d !== undefined && d >= p.start && d <= p.end; })));
@@ -279,10 +291,10 @@ function countRow(ctx: UiContext, b: GoalBoard, r: GoalRow, p: Period, state: Go
   const on = today >= p.start && today <= last ? today : last < today ? last : undefined;
   const canLog = on !== undefined && m.state !== 'before' && r.state !== 'cancelled';
   const tally = canLog ? tallyLineOn(ctx.index.snapshot, r.goal, on) : undefined;
-  return goalLine(ctx, b, r, state, badge, meta, cellStrip(r, p.key), [
+  return goalLine(ctx, b, r, state, badge, meta, cellStrip(r, p), [
     canLog && tally ? iconButton('minus', `Take one off (${humanDate(on, today)})`, () => void ctx.run('Goal', () => ctx.mutations.logGoal(r.goal.key, on, { by: -1 }))) : null,
     canLog ? button('', { icon: 'plus', cls: 'helm-goal-plus', title: `Did one: count it on ${humanDate(on, today)}`, onClick: () => void ctx.run('Goal', () => ctx.mutations.logGoal(r.goal.key, on)) }) : null,
-    planButton(ctx, b, r, Number(p.start.slice(5, 7))),
+    planButton(ctx, b, r, Number((today >= p.start && today <= p.end ? today : p.start).slice(5, 7))),
   ], full);
 }
 

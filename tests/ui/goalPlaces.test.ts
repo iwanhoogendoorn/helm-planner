@@ -36,7 +36,7 @@ describe('Goals by period', () => {
     const p = await page();
     expect([...p.draw().querySelectorAll('.helm-goal-scopes button')].map((b) => b.textContent)).toEqual(['All', 'Day', 'Week', 'Month', 'Quarter', 'Half year', 'Year']);
     expect(titles(p.draw('day'))).toEqual(['Every day']);
-    expect(titles(p.draw('quarter'))).toEqual(['For Q3 2026', 'Every quarter']);
+    expect(titles(p.draw('quarter'))).toEqual(['For Q3 2026', 'Every quarter', 'Months in Q3 2026']);
     expect(titles(p.draw('half'))[1]).toBe('Every half year');
     click(p.draw('quarter').querySelector('[aria-label="Next quarter"]'));
     expect(titles(p.draw())[0]).toBe('For Q4 2026');
@@ -95,5 +95,40 @@ describe('Goals by period', () => {
     expect(goalsAt('2026-H2')).toEqual({ scope: 'half', at: { half: '2026-H2' } });
     expect(goalsAt('2026-08')).toEqual({ scope: 'month', month: 8 });
     expect(goalsAt('2026')).toEqual({ scope: 'all' });
+  });
+
+  it('rolls the shorter periods up: weeks into months, months into quarters, up to the year', async () => {
+    const p = await page();
+    await p.m.addGoal('2026-09', 'Clear the attic');
+    await p.m.addGoal('2026-W36', 'Send the parcel');
+    await p.m.addGoal('2026-Q4', 'Renew the lease');
+    await p.m.logGoal(p.goal('Songs singing').key, TODAY);
+    const under = (root: Element, title: string): string[] => {
+      const s = [...root.querySelectorAll('.helm-section')].find((e) => e.querySelector('.helm-section-title')?.textContent === title);
+      return [...(s?.querySelectorAll('.helm-goal-name') ?? [])].map((e) => e.textContent!);
+    };
+    const q = p.draw('quarter');
+    expect(titles(q)).toEqual(['For Q3 2026', 'Every quarter', 'Months in Q3 2026', 'Weeks in Q3 2026']);
+    expect(under(q, 'Months in Q3 2026')[0]).toBe('Clear the attic');
+    expect(under(q, 'Weeks in Q3 2026')).toEqual(['Send the parcel']);
+    // Two songs a month is six a quarter and twelve a half year, and only the turns inside are drawn.
+    expect(p.row('Songs singing').querySelector('.helm-goal-count')?.textContent).toBe('1/6');
+    expect(p.row('Songs singing').querySelectorAll('.helm-goal-strip .helm-goal-cell')).toHaveLength(3);
+    click(p.row('Songs singing').querySelector('.helm-goal-plus')); await flush();
+    expect(p.row('Songs singing').querySelector('.helm-goal-count')?.textContent).toBe('2/6');
+    const half = p.draw('half');
+    expect(under(half, 'Quarters in H2 2026')).toEqual(['Renew the lease']);
+    expect(p.row('Songs singing').querySelector('.helm-goal-count')?.textContent).toBe('2/12');
+    const year = p.draw('year');
+    expect(under(year, 'Quarters in 2026')).toEqual(['Renew the lease']);
+    expect(p.row('Songs singing').querySelector('.helm-goal-count')?.textContent).toBe('2/24');
+    expect(under(p.draw('month'), 'Months in August 2026')).toEqual([]);
+  });
+
+  it('a goal on a list of its own is on the year once, under that list', async () => {
+    const p = await page();
+    await p.m.moveGoal(p.goal('Lisbon').key, { period: '2026-Q4' });
+    expect([...p.draw('year').querySelectorAll('.helm-goal-name')].filter((e) => e.textContent === 'Lisbon')).toHaveLength(1);
+    expect([...p.draw('half').querySelectorAll('.helm-goal-name')].filter((e) => e.textContent === 'Lisbon')).toHaveLength(1);
   });
 });

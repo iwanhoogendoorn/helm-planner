@@ -2,8 +2,8 @@
 import type { Goal, Habit, HelmSettings, IsoDate, Snapshot, Task } from '../core/types';
 import { cadenceOf, GOAL_REPEATS, REPEAT_HEADINGS, suggestHabit, YEAR_HEADING } from '../core/goals';
 import { MONTH_SHORT, addDays, diffDays } from '../core/dates';
-import { comparePeriods, parsePeriod, yearPeriod, periodOf, type AnyPeriodKind, type Period } from '../core/periods';
-import { goalNumbers, goalTaskDate, type GoalMonth, type GoalNumbers } from './goals';
+import { comparePeriods, parsePeriod, yearPeriod, periodOf, periodWithin, type AnyPeriodKind, type Period } from '../core/periods';
+import { goalNumbers, goalTaskDate, type CellKind, type GoalCell, type GoalMonth, type GoalNumbers } from './goals';
 import { goalProgress, isOpen, type ProjectHealth } from './planner';
 import { habitStats } from './habits';
 
@@ -200,4 +200,33 @@ export function spreadDays(month: Period, n: number, today: IsoDate, taken: IsoD
   for (let d = from; d <= month.end; d = addDays(d, 1)) if (!used.has(d)) free.push(d);
   const k = Math.min(n, free.length);
   return Array.from({ length: k }, (_, i) => free[Math.floor(((i + 0.5) * free.length) / k)]!);
+}
+
+/** The turns of a goal that comes back: months for a monthly one, else the weeks, quarters or halves. */
+export const turnsOf = (r: GoalRow): GoalCell[] => (r.goal.cadence === 'month' ? r.months : r.cells);
+
+/** The turns inside a period; the period itself when that is how often the goal counts. A week goes where its Thursday falls. */
+export const turnsIn = (r: GoalRow, p: Period): GoalCell[] => turnsOf(r).filter((c) => c.key === p.key || periodWithin(parsePeriod(c.key)!, p));
+
+/** How a goal stands in a period: its own turn, or every shorter turn inside added up (two a month is six a quarter). */
+export function turnIn(r: GoalRow, p: Period): GoalCell | undefined {
+  const cells = turnsIn(r, p);
+  if (cells.length <= 1) return cells[0];
+  const sum = (of: (c: GoalCell) => number): number => cells.reduce((n, c) => n + of(c), 0);
+  const all = (s: GoalCell['state']): boolean => cells.every((c) => c.state === s);
+  return { key: p.key, state: all('before') ? 'before' : all('future') ? 'future' : cells.some((c) => c.state === 'now' || c.state === 'future') ? 'now' : 'past', done: sum((c) => c.done), target: sum((c) => c.target), planned: sum((c) => c.planned) };
+}
+
+export interface RolledUp { kind: CellKind; placed: GoalRow[]; repeating: GoalRow[] }
+
+/** What the shorter periods add to a longer one: weeks into the month, months into the quarter, and so on up to the year. */
+export function rollUp(b: GoalBoard, p: Period): RolledUp[] {
+  const kinds: CellKind[] = ['half', 'quarter', 'month', 'week'];
+  // A goal on a list of its own (Travel) is already on the year's page, under that list.
+  const shown = (r: GoalRow): boolean => p.kind !== 'year' || !r.goal.group || r.goal.nested === true;
+  return kinds.slice(p.kind === 'year' ? 0 : kinds.indexOf(p.kind as CellKind) + 1).map((kind) => ({
+    kind,
+    placed: b.placed.filter((x) => x.period.kind === kind && periodWithin(x.period, p)).flatMap((x) => x.rows).filter(shown),
+    repeating: b.lists.find((l) => l.cadence === kind)?.rows ?? [],
+  })).filter((x) => x.placed.length + x.repeating.length > 0);
 }

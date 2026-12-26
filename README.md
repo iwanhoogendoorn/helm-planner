@@ -91,6 +91,8 @@ everything, or one kind of period at a time.
   one button carries what is still open to the current one.
 - **Sub-goals and tasks** go under any goal, as deep as you like. Give one a
   day and it shows up on that day.
+- **Shorter periods roll up.** A month's page shows its weeks, a quarter its
+  months, and so on up to the year. Two songs a month is six a quarter.
 - The table at the top shows all twelve months. Click one to see it.
 
 Right-click any task to count it toward a goal, or to make it one. It all lives under `## Goals`
